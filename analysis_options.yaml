@@ -1,0 +1,15 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+
+linter:
+  rules:
+    avoid_print: true
+    use_build_context_synchronously: true
+    # Preferencias de estilo que no aportan en este proyecto
+    prefer_const_constructors: false
+    prefer_const_literals_to_create_immutables: false
+    library_private_types_in_public_api: false

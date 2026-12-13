@@ -1,0 +1,684 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/config.dart';
+import '../../core/formato.dart';
+import '../../core/theme.dart';
+import '../../domain/modelos.dart';
+import '../../domain/textos.dart';
+import '../../providers.dart';
+import '../../ui/widgets/comunes.dart';
+import '../objetos/mis_objetos_screen.dart' show grabarEtiqueta;
+import 'bloquear_dialogo.dart';
+
+/// Gestión del personal (mockup 11): resumen y KPI, puestos, incidencias,
+/// inventario y objetos encontrados.
+class GestionScreen extends StatelessWidget {
+  const GestionScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 5,
+      child: Scaffold(
+        appBar: const BarraPuesto(
+          titulo: 'Gestión',
+          subtitulo: 'Personal de biblioteca',
+          abajo: TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: AppColors.ambarAviso,
+            tabs: [
+              Tab(text: 'Resumen'),
+              Tab(text: 'Puestos'),
+              Tab(text: 'Incidencias'),
+              Tab(text: 'Inventario'),
+              Tab(text: 'Encontrados'),
+            ],
+          ),
+        ),
+        body: const TabBarView(
+          children: [_Resumen(), _Puestos(), _Incidencias(), _Inventario(), _Encontrados()],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Resumen: CU-13 ConsultarOcupacion y KPI (apartado 1.3.3)
+// ---------------------------------------------------------------------------
+class _Resumen extends ConsumerWidget {
+  const _Resumen();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final resumen = ref.watch(resumenOcupacionProvider);
+    final incidencias = ref.watch(incidenciasAbiertasProvider).valueOrNull ?? const [];
+    return Asincrono<ResumenOcupacion>(
+      valor: resumen,
+      builder: (r) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        children: [
+          if (r.reservasAnalizadas == 0)
+            const CajaInfo(texto: 'Sin datos del periodo.', icono: Icons.info_outline)
+          else ...[
+            Row(
+              children: [
+                Expanded(child: _Kpi(titulo: 'Ocupación efectiva', valor: porcentaje(r.ocupacionEfectiva), detalle: '7 días')),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _Kpi(
+                    titulo: 'Tasa de no-show',
+                    valor: porcentaje(r.tasaNoShow),
+                    detalle: 'objetivo ≤ 10 %',
+                    alerta: r.tasaNoShow > 0.10,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _Kpi(
+                    titulo: 'Conversión',
+                    valor: porcentaje(r.conversion),
+                    detalle: 'objetivo ≥ 85 %',
+                    alerta: r.conversion < 0.85,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _Kpi(titulo: 'Abandono de pausas', valor: porcentaje(r.abandonoPausas), detalle: '14 días')),
+              ],
+            ),
+          ],
+          const TituloSeccion('Ocupación por zona (ahora)'),
+          Tarjeta(
+            child: Column(
+              children: [
+                for (final e in (r.ocupacionActualPorZona.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
+                  _Barra(etiqueta: 'Zona ${e.key}', valor: e.value),
+              ],
+            ),
+          ),
+          const TituloSeccion('Ocupación media por franja (7 días)'),
+          Tarjeta(
+            child: SizedBox(
+              height: 120,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final e in r.ocupacionPorFranja.entries)
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Container(
+                            height: 90 * e.value + 2,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                              color: e.value > 0.75 ? AppColors.rojoOcupado : AppColors.verdeCampus,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text('${e.key}', style: const TextStyle(fontSize: 9, color: AppColors.grisPizarra)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          TituloSeccion('Incidencias abiertas',
+              accion: ChipEstado(
+                  texto: '${incidencias.length}', color: AppColors.ambarAviso, icono: Icons.warning_amber_rounded)),
+          if (incidencias.isEmpty)
+            const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas.')
+          else
+            for (final i in incidencias.take(3)) _FilaIncidencia(vista: i),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => DefaultTabController.of(context).animateTo(1),
+                  icon: const Icon(Icons.block),
+                  label: const Text('Bloquear puesto'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => DefaultTabController.of(context).animateTo(4),
+                  icon: const Icon(Icons.search),
+                  label: const Text('Objetos hallados'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Kpi extends StatelessWidget {
+  const _Kpi({required this.titulo, required this.valor, required this.detalle, this.alerta = false});
+
+  final String titulo;
+  final String valor;
+  final String detalle;
+  final bool alerta;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
+          const SizedBox(height: 4),
+          Text(valor,
+              style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: alerta ? AppColors.ambarTexto : AppColors.verdeCampus)),
+          Text(detalle, style: const TextStyle(fontSize: 11, color: AppColors.grisPizarra)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Barra extends StatelessWidget {
+  const _Barra({required this.etiqueta, required this.valor});
+
+  final String etiqueta;
+  final double valor;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = valor > 0.75 ? AppColors.rojoOcupado : (valor > 0.5 ? AppColors.ambarAviso : AppColors.verdeCampus);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(width: 60, child: Text(etiqueta, style: const TextStyle(fontSize: 13))),
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                  value: valor, minHeight: 10, color: color, backgroundColor: AppColors.grisPapel),
+            ),
+          ),
+          SizedBox(width: 48, child: Text(porcentaje(valor), textAlign: TextAlign.right)),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Puestos: CU-12 BloquearPuesto
+// ---------------------------------------------------------------------------
+class _Puestos extends ConsumerStatefulWidget {
+  const _Puestos();
+
+  @override
+  ConsumerState<_Puestos> createState() => _PuestosState();
+}
+
+class _PuestosState extends ConsumerState<_Puestos> {
+  String _zona = 'B';
+
+  @override
+  Widget build(BuildContext context) {
+    final zonas = ref.watch(zonasProvider).valueOrNull ?? const ['A', 'B', 'C'];
+    final puestos = ref.watch(puestosZonaProvider(_zona));
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        SegmentedButton<String>(
+          segments: [for (final z in zonas) ButtonSegment(value: z, label: Text('Zona $z'))],
+          selected: {_zona},
+          showSelectedIcon: false,
+          onSelectionChanged: (s) => setState(() => _zona = s.first),
+        ),
+        const SizedBox(height: 12),
+        Asincrono<List<PuestoVista>>(
+          valor: puestos,
+          builder: (lista) => Card(
+            child: Column(
+              children: [
+                for (final p in lista)
+                  ListTile(
+                    leading: Icon(iconoEstado(p.estado), color: colorEstado(p.estado)),
+                    title: Row(
+                      children: [
+                        Text(p.recurso.codigo, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if (p.incidenciasAbiertas > 0) ...[
+                          const SizedBox(width: 6),
+                          const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.ambarTexto),
+                        ],
+                      ],
+                    ),
+                    subtitle: Text(p.estado == EstadoRecurso.bloqueado && p.recurso.bloqueo != null
+                        ? 'Bloqueado hasta ${fechaHora(p.recurso.bloqueo!.fin)} · ${p.recurso.motivoBloqueo ?? ''}'
+                        : textoEstadoRecurso(p.estado)),
+                    trailing: p.estado == EstadoRecurso.bloqueado
+                        ? TextButton(
+                            onPressed: () => ejecutar(
+                                context, () => ref.read(gestionRepositoryProvider).desbloquearPuesto(p.recurso.id),
+                                exito: '${p.recurso.codigo} desbloqueado.'),
+                            child: const Text('Desbloquear'),
+                          )
+                        : TextButton(
+                            onPressed: () => mostrarBloquearPuesto(context, ref, p.recurso),
+                            child: const Text('Bloquear'),
+                          ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Incidencias: RF-16
+// ---------------------------------------------------------------------------
+class _Incidencias extends ConsumerWidget {
+  const _Incidencias();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lista = ref.watch(incidenciasAbiertasProvider);
+    return Asincrono<List<IncidenciaVista>>(
+      valor: lista,
+      builder: (l) => l.isEmpty
+          ? const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas. ¡Todo en orden!')
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+              children: [for (final i in l) _FilaIncidencia(vista: i, completa: true)],
+            ),
+    );
+  }
+}
+
+class _FilaIncidencia extends ConsumerWidget {
+  const _FilaIncidencia({required this.vista, this.completa = false});
+
+  final IncidenciaVista vista;
+  final bool completa;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final i = vista.incidencia;
+    final r = vista.recurso;
+    final esPuesto = r.tipo == TipoRecurso.puesto;
+    final bloqueado = r.bloqueo != null && r.bloqueo!.fin.isAfter(ref.read(relojProvider)());
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(iconoIncidencia(i.tipo), color: AppColors.ambarTexto),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${r.codigo} · ${etiquetaIncidencia(i.tipo)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(
+                        '${i.confirmaciones} aviso${i.confirmaciones == 1 ? '' : 's'} · '
+                        '${i.utilizable ? 'se puede usar' : 'no se puede usar'} · ${fechaHora(i.apertura)}',
+                        style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (completa && i.descripcion.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(i.descripcion),
+            ],
+            if (completa && i.fotoPath != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Row(children: [Icon(Icons.photo_outlined, size: 16), SizedBox(width: 4), Text('Con foto')]),
+              ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (esPuesto && !bloqueado)
+                  TextButton.icon(
+                    onPressed: () => mostrarBloquearPuesto(context, ref, r),
+                    icon: const Icon(Icons.block, size: 18),
+                    label: const Text('Bloquear'),
+                  ),
+                const SizedBox(width: 6),
+                FilledButton.tonalIcon(
+                  onPressed: () => ejecutar(
+                      context, () => ref.read(incidenciasRepositoryProvider).resolverIncidencia(i.id),
+                      exito: 'Incidencia resuelta.'),
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('Resuelta'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Inventario: CU-23 GestionarInventario, CU-24 RegistrarIncidencia y revisión
+// de devoluciones (CU-22).
+// ---------------------------------------------------------------------------
+class _Inventario extends ConsumerWidget {
+  const _Inventario();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catalogo = ref.watch(catalogoProvider);
+    final pendientes = ref.watch(devolucionesPendientesProvider).valueOrNull ?? const [];
+    final repo = ref.read(materialRepositoryProvider);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        if (pendientes.isNotEmpty) ...[
+          const TituloSeccion('Devoluciones pendientes de revisión'),
+          for (final p in pendientes)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Tarjeta(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('${p.recurso.nombre} (${p.recurso.codigo})', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      '${p.usuario?.nombre ?? ''} · devuelto ${p.prestamo.devolucion == null ? '' : hhmm(p.prestamo.devolucion!)}'
+                      '${p.prestamo.conRetraso ? ' · CON RETRASO' : ''}',
+                      style: TextStyle(
+                          fontSize: 12.5, color: p.prestamo.conRetraso ? AppColors.rojoOcupado : AppColors.grisPizarra),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              final desc = await _pedirTexto(context, 'Describe los daños');
+                              if (desc == null || !context.mounted) return;
+                              await ejecutar(context,
+                                  () => repo.confirmarRevision(p.prestamo.id, conDanos: true, descripcion: desc),
+                                  exito: 'Registrado con daños: pasa a mantenimiento.');
+                            },
+                            child: const Text('Con daños'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => ejecutar(context, () => repo.confirmarRevision(p.prestamo.id),
+                                exito: 'Devolución confirmada.'),
+                            child: const Text('Todo bien'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        TituloSeccion(
+          'Inventario de préstamo',
+          accion: TextButton.icon(
+            onPressed: () => _alta(context, ref),
+            icon: const Icon(Icons.add),
+            label: const Text('Alta'),
+          ),
+        ),
+        Asincrono<List<MaterialVista>>(
+          valor: catalogo,
+          builder: (lista) => Card(
+            child: Column(
+              children: [
+                for (final m in lista)
+                  ListTile(
+                    leading: Icon(iconoCategoria(m.recurso.categoria), color: AppColors.azulTinta),
+                    title: Text(m.recurso.nombre),
+                    subtitle: Text(m.recurso.codigo),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        chipMaterial(m.estado),
+                        PopupMenuButton<String>(
+                          onSelected: (v) => _accionMaterial(context, ref, m, v),
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(value: 'editar', child: Text('Modificar')),
+                            if (m.estado != EstadoMaterial.mantenimiento)
+                              const PopupMenuItem(value: 'incidencia', child: Text('Registrar incidencia')),
+                            const PopupMenuItem(value: 'baja', child: Text('Dar de baja')),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _accionMaterial(BuildContext context, WidgetRef ref, MaterialVista m, String accion) async {
+    final repo = ref.read(materialRepositoryProvider);
+    switch (accion) {
+      case 'editar':
+        final nombre = await _pedirTexto(context, 'Nuevo nombre', inicial: m.recurso.nombre);
+        if (nombre == null || !context.mounted) return;
+        await ejecutar(context, () => repo.modificarMaterial(m.recurso.id, nombre: nombre, categoria: m.recurso.categoria),
+            exito: 'Material modificado.');
+      case 'incidencia':
+        final desc = await _pedirTexto(context, 'Describe el daño o la avería');
+        if (desc == null || !context.mounted) return;
+        await ejecutar(context, () => repo.registrarIncidenciaMaterial(m.recurso.id, desc),
+            exito: 'Incidencia registrada: el material pasa a mantenimiento.');
+      case 'baja':
+        final si = await confirmar(context,
+            titulo: 'Dar de baja ${m.recurso.nombre}',
+            texto: 'Dejará de aparecer en el catálogo.',
+            si: 'Dar de baja',
+            peligroso: true);
+        if (si && context.mounted) {
+          await ejecutar(context, () => repo.bajaMaterial(m.recurso.id), exito: 'Material dado de baja.');
+        }
+    }
+  }
+
+  Future<void> _alta(BuildContext context, WidgetRef ref) async {
+    final nombre = TextEditingController();
+    final codigo = TextEditingController();
+    var categoria = categoriasMaterial.keys.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setState) => AlertDialog(
+          title: const Text('Alta de material'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nombre, decoration: const InputDecoration(labelText: 'Nombre')),
+                const SizedBox(height: 10),
+                TextField(controller: codigo, decoration: const InputDecoration(labelText: 'Código (MAT-050)')),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in categoriasMaterial.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: categoria == e.key,
+                        onSelected: (_) => setState(() => categoria = e.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text('Después tendrás que tocar una etiqueta nueva para vincularla.',
+                    style: TextStyle(fontSize: 12.5)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Siguiente')),
+          ],
+        ),
+      ),
+    );
+    final textoNombre = nombre.text;
+    final textoCodigo = codigo.text;
+    if (ok != true || !context.mounted) return;
+    final repo = ref.read(materialRepositoryProvider);
+    final token = repo.nuevoTokenEtiqueta();
+    final grabada = await grabarEtiqueta(context, ref, AppConfig.urlEtiqueta(token));
+    if (!grabada || !context.mounted) return;
+    await ejecutar(
+      context,
+      () => repo.altaMaterial(nombre: textoNombre, categoria: categoria, codigo: textoCodigo, token: token),
+      exito: 'Material dado de alta con su etiqueta.',
+    );
+  }
+}
+
+Future<String?> _pedirTexto(BuildContext context, String titulo, {String inicial = ''}) {
+  final controlador = TextEditingController(text: inicial);
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titulo),
+      content: TextField(controller: controlador, autofocus: true, maxLines: 3, minLines: 1),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, controlador.text.trim()), child: const Text('Aceptar')),
+      ],
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Encontrados: CU-28 PublicarObjetoEncontrado
+// ---------------------------------------------------------------------------
+class _Encontrados extends ConsumerWidget {
+  const _Encontrados();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lista = ref.watch(encontradosProvider).valueOrNull ?? const [];
+    final repo = ref.read(objetosRepositoryProvider);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+      children: [
+        FilledButton.icon(
+          onPressed: () => _publicar(context, ref),
+          icon: const Icon(Icons.add),
+          label: const Text('Publicar objeto encontrado'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/escanear'),
+          icon: const Icon(Icons.contactless_outlined),
+          label: const Text('¿Lleva pegatina? Escanéala para avisar al dueño'),
+        ),
+        const TituloSeccion('Publicados'),
+        if (lista.isEmpty)
+          const Vacio(icono: Icons.inventory_2_outlined, texto: 'No hay objetos encontrados pendientes.')
+        else
+          Card(
+            child: Column(
+              children: [
+                for (final e in lista)
+                  ListTile(
+                    leading: Icon(iconoCategoria(e.categoria)),
+                    title: Text(e.descripcion),
+                    subtitle: Text('${e.lugar} · ${fechaCorta(e.fecha)}'),
+                    trailing: TextButton(
+                      onPressed: () => ejecutar(context, () => repo.marcarEntregado(e.id), exito: 'Marcado como entregado.'),
+                      child: const Text('Entregado'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _publicar(BuildContext context, WidgetRef ref) async {
+    final descripcion = TextEditingController();
+    final lugar = TextEditingController();
+    var categoria = categoriasObjeto.keys.first;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setState) => AlertDialog(
+          title: const Text('Objeto encontrado'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in categoriasObjeto.entries)
+                      ChoiceChip(
+                        label: Text(e.value),
+                        selected: categoria == e.key,
+                        onSelected: (_) => setState(() => categoria = e.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: descripcion, decoration: const InputDecoration(labelText: 'Descripción')),
+                const SizedBox(height: 10),
+                TextField(controller: lugar, decoration: const InputDecoration(labelText: 'Dónde se encontró')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Publicar')),
+          ],
+        ),
+      ),
+    );
+    final textoDescripcion = descripcion.text;
+    final textoLugar = lugar.text;
+    if (ok != true || !context.mounted) return;
+    await ejecutar(
+      context,
+      () => ref
+          .read(objetosRepositoryProvider)
+          .publicarEncontrado(categoria: categoria, descripcion: textoDescripcion, lugar: textoLugar),
+      exito: 'Publicado. Se ha cruzado con los objetos marcados como perdidos.',
+    );
+  }
+}
