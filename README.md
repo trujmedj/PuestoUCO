@@ -136,5 +136,15 @@ está en `supabase/migrations/`, en el orden en que se aplicó:
 
 Las cuentas de demostración tienen la contraseña `puestouco`: cambiadla si el proyecto va a ser público.
 
-Las etiquetas se graban con `https://puestouco.github.io/r/?t=<token>`. Cambia `hostEtiquetas` en
-`lib/core/config.dart` (y en `setup.ps1`) por el usuario u organización real de GitHub Pages.
+### Web pública (GitHub Pages, carpeta `docs/`)
+
+Se publica en https://trujmedj.github.io/PuestoUCO/ (Settings → Pages → *Deploy from a branch*, `main` / `docs`).
+
+- `r/?t=<token>`: lo que se graba en las etiquetas. Con la app instalada, Android la abre directamente;
+  si no, la página enseña la ficha pública del objeto (y permite avisar al dueño si está perdido) o
+  explica que es una etiqueta de la biblioteca.
+- `inv/?r=<reserva>`: invitación a una sala de grupo.
+- `.nojekyll` evita que GitHub intente compilarla con Jekyll.
+
+Si cambia el repositorio, actualiza `hostEtiquetas` y `prefijoPages` en `lib/core/config.dart`, el
+AndroidManifest (y `setup.ps1`) y `docs/config.js`.

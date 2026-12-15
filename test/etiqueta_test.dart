@@ -10,8 +10,8 @@ void main() {
   group('Test-09 Etiquetas: procesado del contenido', () {
     test('URL válida del sitio de la app devuelve el token', () {
       expect(analizador.token(AppConfig.urlEtiqueta('tokb14')), 'tokb14');
-      expect(analizador.token('https://${AppConfig.hostEtiquetas}/r?t=abc123'), 'abc123');
-      expect(analizador.token('https://${AppConfig.hostEtiquetas}/r/index.html?t=abc_12-3'), 'abc_12-3');
+      expect(analizador.token('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r?t=abc123'), 'abc123');
+      expect(analizador.token('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/index.html?t=abc_12-3'), 'abc_12-3');
     });
 
     test('URL de otro sitio', () {
@@ -19,7 +19,7 @@ void main() {
     });
 
     test('http en lugar de https', () {
-      expect(() => analizador.token('http://${AppConfig.hostEtiquetas}/r/?t=abcdef'),
+      expect(() => analizador.token('http://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=abcdef'),
           throwsA(isA<EtiquetaNoValida>()));
     });
 
@@ -34,24 +34,24 @@ void main() {
     });
 
     test('token ausente o mal formado', () {
-      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}/r/'), throwsA(isA<EtiquetaNoValida>()));
-      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}/r/?t=ab'), throwsA(isA<EtiquetaNoValida>()));
-      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}/otra/?t=abcdef'),
+      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/'), throwsA(isA<EtiquetaNoValida>()));
+      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=ab'), throwsA(isA<EtiquetaNoValida>()));
+      expect(() => analizador.token('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/otra/?t=abcdef'),
           throwsA(isA<EtiquetaNoValida>()));
     });
   });
 
   group('Registros NDEF', () {
     test('registro URI con prefijo abreviado https://', () {
-      final payload = [0x04, ...utf8.encode('${AppConfig.hostEtiquetas}/r/?t=tokb14')];
+      final payload = [0x04, ...utf8.encode('${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=tokb14')];
       final texto = decodificarRegistroNdef(1, [0x55], payload);
-      expect(texto, 'https://${AppConfig.hostEtiquetas}/r/?t=tokb14');
+      expect(texto, 'https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=tokb14');
       expect(analizador.token(texto), 'tokb14');
     });
 
     test('registro de texto con prefijo de idioma', () {
-      final payload = [0x02, ...utf8.encode('es'), ...utf8.encode('https://${AppConfig.hostEtiquetas}/r/?t=abc123')];
-      expect(decodificarRegistroNdef(1, [0x54], payload), 'https://${AppConfig.hostEtiquetas}/r/?t=abc123');
+      final payload = [0x02, ...utf8.encode('es'), ...utf8.encode('https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=abc123')];
+      expect(decodificarRegistroNdef(1, [0x54], payload), 'https://${AppConfig.hostEtiquetas}${AppConfig.prefijoPages}/r/?t=abc123');
     });
 
     test('registros no reconocidos devuelven null', () {

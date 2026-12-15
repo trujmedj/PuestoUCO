@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PuestoUCO · Etiqueta</title>
+<link rel="stylesheet" href="../estilo.css">
+</head>
+<body>
+<main>
+  <header><span class="logo">P</span><strong>PuestoUCO</strong></header>
+
+  <section id="cargando" class="tarjeta"><p>Leyendo la etiqueta…</p></section>
+
+  <!-- Puesto, sala o material de la biblioteca -->
+  <section id="recurso" class="tarjeta" hidden>
+    <h1>Etiqueta de la biblioteca</h1>
+    <p>Esta pegatina identifica un puesto, una sala o un material de la Biblioteca de la UCO.
+       Ábrela con la app PuestoUCO para reservar, hacer check-in o pedir el préstamo.</p>
+    <a id="abrir" class="boton" href="#">Abrir en PuestoUCO</a>
+    <p class="pequeno">¿No se abre? Instala la app y vuelve a acercar el móvil a la pegatina.</p>
+  </section>
+
+  <!-- Objeto personal con pegatina -->
+  <section id="objeto" class="tarjeta" hidden>
+    <h1 id="obj-nombre"></h1>
+    <p id="obj-categoria" class="pequeno"></p>
+    <div id="obj-perdido" hidden>
+      <p class="aviso">Su dueño lo ha marcado como <strong>perdido</strong>.</p>
+      <p id="obj-descripcion"></p>
+      <label for="mensaje">Avisa al dueño (no se comparte ningún dato de contacto):</label>
+      <textarea id="mensaje" maxlength="500" rows="3" placeholder="Ej.: Lo he dejado en el mostrador de la biblioteca de Rabanales."></textarea>
+      <button id="avisar" class="boton">Avisar al dueño</button>
+      <p id="resultado" class="pequeno" role="status"></p>
+    </div>
+    <p id="obj-no-perdido" hidden>Este objeto está registrado en PuestoUCO y no consta como perdido.
+       Si lo has encontrado, déjalo en el mostrador de la biblioteca.</p>
+  </section>
+
+  <section id="error" class="tarjeta" hidden>
+    <h1>Etiqueta no válida</h1>
+    <p id="error-texto">La dirección no contiene un identificador correcto.</p>
+  </section>
+</main>
+<script src="../config.js"></script>
+<script>
+(function () {
+  const t = new URLSearchParams(location.search).get('t') || '';
+  const ver = (id) => { for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id; };
+
+  if (!/^[A-Za-z0-9_-]{6,64}$/.test(t)) { ver('error'); return; }
+
+  // Intent de Android: abre la app si está instalada; si no, Play Store o esta misma página.
+  const destino = location.host + location.pathname + '?t=' + encodeURIComponent(t);
+  document.getElementById('abrir').href =
+    'intent://' + destino + '#Intent;scheme=https;package=' + PUESTOUCO.paquete + ';end';
+
+  function rpc(nombre, cuerpo) {
+    return fetch(PUESTOUCO.supabaseUrl + '/rest/v1/rpc/' + nombre, {
+      method: 'POST',
+      headers: { 'apikey': PUESTOUCO.supabaseClave, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cuerpo),
+    }).then(async (r) => {
+      const datos = await r.json().catch(() => null);
+      if (!r.ok) throw new Error((datos && datos.message) || ('HTTP ' + r.status));
+      return datos;
+    });
+  }
+
+  rpc('ficha_publica', { p_token: t }).then((f) => {
+    if (!f) { ver('recurso'); return; } // no es un objeto personal: puesto, sala o material
+    document.getElementById('obj-nombre').textContent = f.nombre;
+    document.getElementById('obj-categoria').textContent = 'Objeto personal · ' + f.categoria;
+    if (f.perdido) {
+      document.getElementById('obj-descripcion').textContent = f.descripcion || '';
+      document.getElementById('obj-perdido').hidden = false;
+    } else {
+      document.getElementById('obj-no-perdido').hidden = false;
+    }
+    ver('objeto');
+  }).catch(() => {
+    document.getElementById('error-texto').textContent = 'No se ha podido consultar la etiqueta. Inténtalo de nuevo en un momento.';
+    ver('error');
+  });
+
+  const mensajes = {
+    NO_PERDIDO: 'El dueño ya no lo tiene marcado como perdido.',
+    DEMASIADOS_AVISOS: 'Ya se han enviado muchos avisos para este objeto. Prueba más tarde.',
+    ETIQUETA_DESCONOCIDA: 'Esta etiqueta ya no está vinculada a ningún objeto.',
+  };
+  document.getElementById('avisar').addEventListener('click', (e) => {
+    const boton = e.currentTarget, salida = document.getElementById('resultado');
+    boton.disabled = true; salida.textContent = 'Enviando…';
+    rpc('avisar_dueno', { p_token: t, p_mensaje: document.getElementById('mensaje').value })
+      .then(() => { salida.textContent = '¡Aviso enviado! El dueño lo verá en la app. Gracias.'; })
+      .catch((err) => {
+        const codigo = Object.keys(mensajes).find((c) => err.message.includes(c));
+        salida.textContent = codigo ? mensajes[codigo] : 'No se ha podido enviar el aviso.';
+        boton.disabled = false;
+      });
+  });
+})();
+</script>
+</body>
+</html>

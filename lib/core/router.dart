@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'config.dart';
+
 import '../features/auth/login_screen.dart';
 import '../features/escanear/escanear_screen.dart';
 import '../features/escanear/etiqueta_screen.dart';
@@ -40,6 +42,15 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/inicio',
     refreshListenable: refresco,
     redirect: (context, state) {
+      // Enlaces de GitHub Pages (https://<host>/PuestoUCO/r/?t=...): se quita el
+      // prefijo del repositorio para llegar a las rutas de la app.
+      final camino = state.uri.path;
+      if (camino == AppConfig.prefijoPages || camino.startsWith('${AppConfig.prefijoPages}/')) {
+        var resto = camino.substring(AppConfig.prefijoPages.length);
+        if (resto.endsWith('/')) resto = resto.substring(0, resto.length - 1);
+        if (resto.startsWith('/r')) return state.uri.replace(path: '/r').toString();
+        return '/inicio/salas'; // invitaciones (/inv) y cualquier otra página
+      }
       final perfil = auth.usuarioActual;
       final ruta = state.matchedLocation;
       final enLogin = ruta == '/login';

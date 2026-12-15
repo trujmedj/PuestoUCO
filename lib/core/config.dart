@@ -16,18 +16,21 @@ class AppConfig {
   /// Dominio de los correos institucionales admitidos (RF-01).
   static const String dominioInstitucional = 'uco.es';
 
-  /// Host de GitHub Pages donde viven la página pública y los App Links
-  /// (apartado 1.4.3). Cambiar por el usuario u organización real del grupo.
-  static const String hostEtiquetas = 'puestouco.github.io';
+  /// GitHub Pages del repositorio del grupo (carpeta docs/): página pública de
+  /// las etiquetas y de las invitaciones (apartado 1.4.3).
+  static const String hostEtiquetas = 'trujmedj.github.io';
+
+  /// Las páginas de un repositorio cuelgan de `/<nombre del repositorio>`.
+  static const String prefijoPages = '/PuestoUCO';
 
   /// Ruta que se graba en las etiquetas: `https://<host>/r/?t=<token>`
-  static const String rutaEtiquetas = '/r/';
+  static const String rutaEtiquetas = '$prefijoPages/r/';
 
   static String urlEtiqueta(String token) =>
       'https://$hostEtiquetas$rutaEtiquetas?t=$token';
 
   static String urlInvitacion(String reservaId) =>
-      'https://$hostEtiquetas/inv/?r=$reservaId';
+      'https://$hostEtiquetas$prefijoPages/inv/?r=$reservaId';
 
   static bool esCorreoInstitucional(String correo) {
     final c = correo.trim().toLowerCase();

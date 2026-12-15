@@ -28,22 +28,22 @@ if ($xml -notmatch "android.permission.NFC") {
 "@
   $xml = [regex]::Replace($xml, '(<manifest[^>]*>)', "`$1$permisos", 1)
 }
-if ($xml -notmatch "puestouco.github.io") {
+if ($xml -notmatch "trujmedj.github.io") {
   $filtros = @"
 
             <meta-data android:name="flutter_deeplinking_enabled" android:value="true" />
-            <!-- App Links: https://puestouco.github.io/r/?t=<token> abre la app (apartado 1.4.3) -->
-            <intent-filter android:autoVerify="true">
+            <!-- Enlaces de GitHub Pages (https://trujmedj.github.io/PuestoUCO/r/?t=<token> y /inv/) abren la app -->
+            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="puestouco.github.io" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="trujmedj.github.io" android:pathPrefix="/PuestoUCO/" />
             </intent-filter>
             <!-- Leer la etiqueta con la app cerrada -->
             <intent-filter>
                 <action android:name="android.nfc.action.NDEF_DISCOVERED" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="https" android:host="puestouco.github.io" android:pathPrefix="/r" />
+                <data android:scheme="https" android:host="trujmedj.github.io" android:pathPrefix="/PuestoUCO/r" />
             </intent-filter>
 "@
   $xml = [regex]::Replace($xml, '(\s*</activity>)', "$filtros`$1", 1)

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
 import '../../providers.dart';
@@ -53,7 +54,7 @@ class _FichaPublicaScreenState extends ConsumerState<FichaPublicaScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         foregroundColor: AppColors.grisPizarra,
-        title: Text('puestouco.github.io/r/?t=${widget.token}', style: const TextStyle(fontSize: 13)),
+        title: Text('${AppConfig.hostEtiquetas}${AppConfig.rutaEtiquetas}?t=${widget.token}', style: const TextStyle(fontSize: 13)),
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => context.canPop() ? context.pop() : context.go('/inicio'),

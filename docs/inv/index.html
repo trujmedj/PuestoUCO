@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PuestoUCO · Invitación a una sala</title>
+<link rel="stylesheet" href="../estilo.css">
+</head>
+<body>
+<main>
+  <header><span class="logo">P</span><strong>PuestoUCO</strong></header>
+  <section class="tarjeta">
+    <h1>Te han invitado a una sala de estudio</h1>
+    <p>Un compañero ha reservado una sala de grupo en la biblioteca y te ha pasado este enlace.</p>
+    <ol>
+      <li>Abre PuestoUCO con tu cuenta <strong>@uco.es</strong>.</li>
+      <li>Al llegar, acerca el móvil a la etiqueta de la sala para confirmar tu asistencia: la sala se mantiene si llegáis los suficientes.</li>
+    </ol>
+    <a id="abrir" class="boton" href="#">Abrir en PuestoUCO</a>
+  </section>
+</main>
+<script src="../config.js"></script>
+<script>
+  // Abre la app (pantalla de salas) si está instalada.
+  document.getElementById('abrir').href = 'intent://' + location.host + location.pathname + location.search +
+    '#Intent;scheme=https;package=' + PUESTOUCO.paquete + ';end';
+</script>
+</body>
+</html>
