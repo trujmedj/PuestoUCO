@@ -13,7 +13,7 @@ import '../../ui/widgets/comunes.dart';
 import '../puestos/reservar_puesto_sheet.dart';
 
 /// Pantalla tras leer una etiqueta: toque inteligente (mockup 5). Es también
-/// el destino de los App Links https://<host>/r/?t=<token>.
+/// el destino de los App Links `https://<host>/r/?t=<token>`.
 class EtiquetaScreen extends ConsumerStatefulWidget {
   const EtiquetaScreen({super.key, required this.token});
 

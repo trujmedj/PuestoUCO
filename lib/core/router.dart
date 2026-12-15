@@ -27,7 +27,7 @@ import '../ui/widgets/shell.dart';
 
 final _raiz = GlobalKey<NavigatorState>(debugLabel: 'raiz');
 
-/// Navegación con go_router (apartado 1.4.1). La ruta /r?t=<token> es la
+/// Navegación con go_router (apartado 1.4.1). La ruta `/r?t=<token>` es la
 /// misma que se graba en las etiquetas, así que un App Link abre directamente
 /// el toque inteligente.
 final routerProvider = Provider<GoRouter>((ref) {

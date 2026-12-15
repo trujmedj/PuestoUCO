@@ -12,8 +12,6 @@ class AppConfig {
   /// la app y la seguridad la ponen las políticas RLS y las funciones RPC.
   static const String supabaseUrl = 'https://kjygieusijqflbfmzjai.supabase.co';
   static const String supabaseClave = 'sb_publishable_TVcnSjNzaRfNkE4wE3OylQ_poIYlIkF';
-  // Si alguna versión de supabase_flutter no aceptara la clave publicable, se
-  // puede usar la clave anon (Project Settings → API Keys → Legacy).
 
   /// Dominio de los correos institucionales admitidos (RF-01).
   static const String dominioInstitucional = 'uco.es';
@@ -22,7 +20,7 @@ class AppConfig {
   /// (apartado 1.4.3). Cambiar por el usuario u organización real del grupo.
   static const String hostEtiquetas = 'puestouco.github.io';
 
-  /// Ruta que se graba en las etiquetas: https://<host>/r/?t=<token>
+  /// Ruta que se graba en las etiquetas: `https://<host>/r/?t=<token>`
   static const String rutaEtiquetas = '/r/';
 
   static String urlEtiqueta(String token) =>

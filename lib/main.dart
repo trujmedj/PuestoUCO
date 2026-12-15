@@ -16,7 +16,7 @@ Future<void> main() async {
   await notificaciones.iniciar();
   final overrides = <Override>[notificacionesProvider.overrideWithValue(notificaciones)];
   if (AppConfig.usarSupabase) {
-    await Supabase.initialize(url: AppConfig.supabaseUrl, anonKey: AppConfig.supabaseClave);
+    await Supabase.initialize(url: AppConfig.supabaseUrl, publishableKey: AppConfig.supabaseClave);
     final backend = SupabaseBackend(Supabase.instance.client);
     await backend.iniciar();
     overrides.add(backendProvider.overrideWithValue(backend));

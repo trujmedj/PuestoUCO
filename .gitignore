@@ -25,3 +25,7 @@ android/app/release/
 .env
 lib/core/secretos.dart
 android/app/google-services.json
+
+# Archivos temporales de Claude y de Kotlin
+_to_delete/
+android/.kotlin/
