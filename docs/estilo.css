@@ -13,3 +13,23 @@ h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; }
 .aviso { background: #fff4e5; border-radius: 10px; padding: 10px 12px; }
 label { display: block; margin-top: 12px; font-size: 14px; }
 textarea { width: 100%; margin-top: 6px; padding: 10px; border: 1px solid #c9d1cc; border-radius: 10px; font: inherit; resize: vertical; }
+.boton.secundario { background: #e3ece6; color: var(--verde); }
+.acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.tarjeta + .tarjeta { margin-top: 14px; }
+h2 { font-size: 17px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.punto { width: 9px; height: 9px; border-radius: 50%; background: #9aa5a0; display: inline-block; }
+.punto.vivo { background: #1f9d55; box-shadow: 0 0 0 4px rgba(31,157,85,.15); }
+.zonas { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.zona { border: 1px solid #e3e8e5; border-radius: 12px; padding: 12px; }
+.zona .num { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.zona .num small { font-size: 14px; font-weight: 500; color: var(--suave); }
+.barra { height: 6px; border-radius: 3px; background: #e3e8e5; margin-top: 8px; overflow: hidden; }
+.barra > i { display: block; height: 100%; background: var(--verde); border-radius: 3px; }
+.barra.media > i { background: #d69e2e; }
+.barra.baja > i { background: #c53030; }
+.estado { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 600; }
+.estado.libre { background: #e6f4ea; color: #1e6b3a; }
+.estado.ocupado { background: #fde8e8; color: #9b2c2c; }
+.estado.otro { background: #fff4e5; color: #8a5a00; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.chips li { background: #f0f3f1; border-radius: 999px; padding: 3px 10px; font-size: 14px; }

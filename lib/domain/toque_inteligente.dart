@@ -57,7 +57,7 @@ class ContextoObjeto extends ContextoEtiqueta {
 }
 
 enum AccionEtiqueta {
-  reservarAhora('Reservar este puesto'),
+  reservarAhora('Sentarme aquí'),
   checkIn('Confirmar llegada (check-in)'),
   pausar('Pausar'),
   reanudar('Reanudar'),
@@ -179,7 +179,7 @@ DecisionToque _decidirPuesto(ContextoRecurso c, DateTime ahora, Ajustes ajustes)
     }
     return const DecisionToque(
       estadoTexto: 'Libre',
-      explicacion: 'El puesto está libre. Puedes reservarlo ahora mismo.',
+      explicacion: 'El puesto está libre. Siéntate: se reserva desde ahora con el check-in hecho.',
       sugerida: AccionEtiqueta.reservarAhora,
       otras: [reportar],
     );

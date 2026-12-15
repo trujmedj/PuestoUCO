@@ -1,0 +1,51 @@
+# Compila el APK en cada cambio de main y lo publica en la release «ultima».
+# La web (docs/) lo enlaza en:
+#   https://github.com/trujmedj/PuestoUCO/releases/latest/download/PuestoUCO.apk
+name: APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk
+  cancel-in-progress: true
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk PuestoUCO.apk
+      - name: Mover la etiqueta «ultima» a este commit
+        run: |
+          git tag -f ultima
+          git push -f origin ultima
+      - name: Publicar en la release «ultima»
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ultima
+          name: PuestoUCO (última versión)
+          body: |
+            APK compilado automáticamente desde `${{ github.sha }}`.
+            Para instalarlo en Android hay que permitir «instalar apps de origen desconocido».
+          files: PuestoUCO.apk
+          make_latest: true
+          overwrite_files: true

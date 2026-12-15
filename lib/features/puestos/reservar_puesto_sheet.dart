@@ -39,6 +39,7 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
   final _invitado = TextEditingController();
   final List<String> _invitados = [];
   late Future<List<Periodo>> _ocupados;
+  List<Periodo> _ocupadosLista = const [];
 
   bool get _esSala => widget.recurso.tipo == TipoRecurso.sala;
 
@@ -46,7 +47,14 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
   void initState() {
     super.initState();
     _ocupados = ref.read(puestosRepositoryProvider).periodosOcupados(widget.recurso.id);
+    _ocupados.then((l) {
+      if (mounted) setState(() => _ocupadosLista = l);
+    }, onError: (_) {});
   }
+
+  /// Reserva in situ: quien acaba de escanear la etiqueta del puesto está
+  /// sentado en él, así que se reserva desde ahora y se hace el check-in a la vez.
+  bool get _insitu => widget.soloAhora && !_esSala;
 
   @override
   void dispose() {
@@ -99,9 +107,27 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
       if (_esSala) {
         await ref.read(salasRepositoryProvider).reservarSala(widget.recurso.id, inicio, _duracion, _invitados);
       } else {
-        await ref.read(puestosRepositoryProvider).reservarPuesto(widget.recurso.id, inicio, _duracion);
+        final puestos = ref.read(puestosRepositoryProvider);
+        final reserva = await puestos.reservarPuesto(widget.recurso.id, inicio, _duracion);
+        if (_insitu) {
+          try {
+            await puestos.hacerCheckIn(reserva.id);
+          } catch (_) {
+            // Si el check-in no se puede hacer (p. ej. fuera de la red de la UCO),
+            // no se deja una reserva colgando que acabaría en no-show.
+            try {
+              await puestos.liberar(reserva.id);
+            } catch (_) {}
+            rethrow;
+          }
+        }
       }
-    }, exito: _esSala ? 'Sala reservada. Invitaciones enviadas.' : 'Puesto reservado. Toca su etiqueta para hacer check-in.');
+    },
+        exito: _esSala
+            ? 'Sala reservada. Invitaciones enviadas.'
+            : _insitu
+                ? 'Puesto ocupado hasta las ${hhmm(inicio.add(_duracion))}. ¡A estudiar!'
+                : 'Puesto reservado. Toca su etiqueta para hacer check-in.');
     if (!mounted) return;
     setState(() => _enviando = false);
     if (ok) {
@@ -124,6 +150,16 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
     final hastaCierre = cierre.difference(inicio).inMinutes;
     var maxMin = ajustes.maxDuracionReserva.inMinutes;
     if (hastaCierre < maxMin) maxMin = (hastaCierre ~/ 15) * 15;
+    // Tampoco puede pisar la siguiente reserva de otra persona.
+    DateTime? siguienteReserva;
+    for (final p in _ocupadosLista) {
+      if (p.inicio.isAfter(inicio) && (siguienteReserva == null || p.inicio.isBefore(siguienteReserva))) {
+        siguienteReserva = p.inicio;
+      }
+    }
+    final hastaSiguiente = siguienteReserva?.difference(inicio).inMinutes;
+    if (hastaSiguiente != null && hastaSiguiente < maxMin) maxMin = (hastaSiguiente ~/ 15) * 15;
+    final sinHueco = _insitu && hastaSiguiente != null && hastaSiguiente < 15;
     if (maxMin < 15) maxMin = 15;
     if (_duracion.inMinutes > maxMin) _duracion = Duration(minutes: maxMin);
     if (_duracion.inMinutes < 15) _duracion = const Duration(minutes: 15);
@@ -136,7 +172,7 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Reservar ${r.nombre}',
+            Text(_insitu ? 'Ocupar ${r.nombre}' : 'Reservar ${r.nombre}',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
             Text(
               _esSala
@@ -176,7 +212,13 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
               ),
               const SizedBox(height: 12),
             ],
-            if (cerrado)
+            if (sinHueco)
+              const CajaInfo(
+                texto: 'Este puesto tiene otra reserva que empieza ahora mismo. Busca otro libre en el mapa.',
+                icono: Icons.event_busy,
+                color: AppColors.ambarAviso,
+              )
+            else if (cerrado)
               CajaInfo(
                 texto: _manana
                     ? 'La biblioteca no tiene horario disponible mañana.'
@@ -197,7 +239,9 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
                   onChanged: (v) => setState(() => _duracion = Duration(minutes: (v / 15).round() * 15)),
                 ),
               Text(
-                'Hasta las ${hhmm(inicio.add(_duracion))} · la biblioteca cierra a las ${hhmm(cierre)}',
+                siguienteReserva != null && siguienteReserva.difference(inicio).inMinutes <= maxMin + 15
+                    ? 'Hasta las ${hhmm(inicio.add(_duracion))} · el puesto está reservado a las ${hhmm(siguienteReserva)}'
+                    : 'Hasta las ${hhmm(inicio.add(_duracion))} · la biblioteca cierra a las ${hhmm(cierre)}',
                 style: const TextStyle(fontSize: 12.5, color: AppColors.grisPizarra),
               ),
               const SizedBox(height: 8),
@@ -247,15 +291,25 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
                   style: TextStyle(fontSize: 11.5, color: AppColors.grisPizarra)),
             ],
             const SizedBox(height: 16),
-            if (!_esSala)
+            if (_insitu)
+              const CajaInfo(
+                texto: 'Estás en el puesto: se reserva desde ahora y se hace el check-in a la vez.',
+                icono: Icons.nfc,
+                color: AppColors.verdeCampus,
+              )
+            else if (!_esSala)
               CajaInfo(
                 texto: 'Tendrás ${ajustes.ventanaCheckIn.inMinutes} min desde el inicio para tocar la etiqueta del puesto. '
                     'Si no, se libera y suma un strike.',
               ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _enviando || cerrado ? null : _confirmar,
-              child: Text(_enviando ? 'Reservando…' : 'Confirmar reserva'),
+              onPressed: _enviando || cerrado || sinHueco ? null : _confirmar,
+              child: Text(_enviando
+                  ? 'Reservando…'
+                  : _insitu
+                      ? 'Sentarme aquí'
+                      : 'Confirmar reserva'),
             ),
           ],
         ),

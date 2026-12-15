@@ -60,6 +60,7 @@ En **Perfil → Demostración**:
 
 - **Horario de la biblioteca**: el personal lo cambia en *Gestión → Resumen → Horario* (por defecto 08:30–21:30). No se puede reservar fuera de horario ni ampliar más allá del cierre (`FUERA_HORARIO`, `CIERRE`). Si pruebas la app de noche, cambia antes el horario con la cuenta `biblioteca@uco.es`.
 - **Etiquetas NFC desde la app**: en *Gestión → Puestos* (también salas) e *Inventario*, menú ⋮ → *Grabar etiqueta NFC*. Se escribe un token nuevo en la pegatina y el anterior deja de funcionar.
+- **Reserva in situ**: si llegas sin reserva, acerca el móvil a un puesto libre y pulsa *Sentarme aquí*: se reserva desde ahora y se hace el check-in a la vez (sin pisar la siguiente reserva de otra persona).
 - **Objetos sin etiqueta**: en *Mis objetos* se pueden registrar sin pegatina (opción por defecto). Se pueden marcar como perdidos y entran en las coincidencias de objetos encontrados, pero no tienen ficha pública.
 - **Aviso al acabar cada fase del pomodoro**: notificación del sistema aunque la app esté en segundo plano (Android 13+ pide permiso la primera vez).
 
@@ -144,6 +145,13 @@ Se publica en https://trujmedj.github.io/PuestoUCO/ (Settings → Pages → *Dep
   si no, la página enseña la ficha pública del objeto (y permite avisar al dueño si está perdido) o
   explica que es una etiqueta de la biblioteca.
 - `inv/?r=<reserva>`: invitación a una sala de grupo.
+- Portada: ocupación de la biblioteca en tiempo real (función pública `ocupacion_publica`, solo números)
+  y botón para descargar el APK. Las etiquetas de puestos, salas y material muestran su estado
+  (función pública `recurso_publico`, nunca quién lo usa).
+
+El APK lo compila `.github/workflows/apk.yml` en cada cambio de `main` y lo publica en la release
+`ultima` (https://github.com/trujmedj/PuestoUCO/releases/latest/download/PuestoUCO.apk). Va firmado con
+una clave de depuración distinta en cada compilación: para actualizar, desinstala antes la versión anterior.
 - `.nojekyll` evita que GitHub intente compilarla con Jekyll.
 
 Si cambia el repositorio, actualiza `hostEtiquetas` y `prefijoPages` en `lib/core/config.dart`, el
