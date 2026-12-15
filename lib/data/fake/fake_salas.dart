@@ -58,6 +58,7 @@ mixin _SalasFake on _FakeBase {
     final perfilesInvitados = correos.map(_usuarioPorCorreo).toList();
     final ini = inicio.isBefore(t) ? t : inicio;
     final periodo = Periodo(ini, ini.add(duracion));
+    comprobarHorario(periodo);
     comprobarBloqueo(sala, periodo);
     comprobarSolape(salaId, periodo);
 

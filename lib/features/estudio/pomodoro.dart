@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/errores.dart';
 import '../../domain/modelos.dart';
 import '../../providers.dart';
+import '../../services/notificaciones_service.dart';
 
 enum FasePomodoro { inactivo, estudio, descanso }
 
@@ -79,7 +80,37 @@ class PomodoroControlador extends Notifier<PomodoroEstado> {
     );
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _comprobar());
+    _programarAviso();
   }
+
+  /// Notificación del sistema al terminar la fase en curso: llega aunque la
+  /// app esté en segundo plano o con la pantalla apagada.
+  void _programarAviso() {
+    final s = state;
+    final fin = s.fin;
+    if (!s.activo || s.enPausa || fin == null) return;
+    final a = ref.read(ajustesActualesProvider);
+    final String titulo;
+    final String cuerpo;
+    if (s.fase == FasePomodoro.estudio) {
+      titulo = '¡Descanso! Bloque ${s.bloque} de ${PomodoroEstado.bloques} terminado';
+      cuerpo = 'Tu puesto se pausa ${a.pomodoroDescanso.inMinutes} min sin gastar pausas del día.';
+    } else if (s.bloque >= PomodoroEstado.bloques) {
+      titulo = '¡Pomodoro completado!';
+      cuerpo = 'Has terminado los ${PomodoroEstado.bloques} bloques. Tu puesto vuelve a estar ocupado.';
+    } else {
+      titulo = 'Vuelve al estudio';
+      cuerpo = 'Empieza el bloque ${s.bloque + 1} de ${PomodoroEstado.bloques}.';
+    }
+    ref.read(notificacionesProvider).programar(
+          id: IdNotificacion.pomodoro,
+          cuando: fin,
+          titulo: titulo,
+          cuerpo: cuerpo,
+        );
+  }
+
+  void _cancelarAviso() => ref.read(notificacionesProvider).cancelar(IdNotificacion.pomodoro);
 
   Future<void> _comprobar() async {
     final s = state;
@@ -114,6 +145,7 @@ class PomodoroControlador extends Notifier<PomodoroEstado> {
       }
       if (s.bloque >= PomodoroEstado.bloques) {
         _timer?.cancel();
+        _cancelarAviso();
         state = const PomodoroEstado();
       } else {
         _empezarFase(FasePomodoro.estudio, s.bloque + 1, s.reservaId);
@@ -132,7 +164,9 @@ class PomodoroControlador extends Notifier<PomodoroEstado> {
         reservaId: s.reservaId,
         total: s.total,
       );
+      _programarAviso();
     } else {
+      _cancelarAviso();
       state = PomodoroEstado(
         fase: s.fase,
         bloque: s.bloque,
@@ -147,6 +181,7 @@ class PomodoroControlador extends Notifier<PomodoroEstado> {
   Future<void> terminar() async {
     final s = state;
     _timer?.cancel();
+    _cancelarAviso();
     state = const PomodoroEstado();
     final estudio = ref.read(estudioRepositoryProvider);
     if (s.fase == FasePomodoro.estudio) {

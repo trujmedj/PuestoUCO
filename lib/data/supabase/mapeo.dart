@@ -30,6 +30,16 @@ Perfil perfilDe(Map<String, dynamic> m) => Perfil(
       rankingVisible: m['ranking_visible'] == true,
     );
 
+/// "08:30:00" -> 510
+int minutosDeHora(Object? v, int porDefecto) {
+  final partes = ((v as String?) ?? '').split(':');
+  if (partes.length < 2) return porDefecto;
+  final h = int.tryParse(partes[0]);
+  final m = int.tryParse(partes[1]);
+  if (h == null || m == null) return porDefecto;
+  return h * 60 + m;
+}
+
 Ajustes ajustesDe(Map<String, dynamic> m) {
   Duration s(String c, int porDefecto) => Duration(seconds: entero(m[c], porDefecto));
   return Ajustes(
@@ -50,6 +60,8 @@ Ajustes ajustesDe(Map<String, dynamic> m) {
     quorumSala: entero(m['quorum_sala'], 2),
     modoDemo: m['modo_demo'] == true,
     enRedUniversidad: m['simular_fuera_red'] != true,
+    aperturaMin: minutosDeHora(m['hora_apertura'], 8 * 60 + 30),
+    cierreMin: minutosDeHora(m['hora_cierre'], 21 * 60 + 30),
   );
 }
 

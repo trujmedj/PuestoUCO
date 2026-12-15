@@ -191,6 +191,22 @@ class _FakeBase {
     }
   }
 
+  /// La franja tiene que caer dentro del horario de la biblioteca de ese día.
+  void comprobarHorario(Periodo p) {
+    final abre = ajustes.apertura(p.inicio);
+    final cierra = ajustes.cierre(p.inicio);
+    if (!p.inicio.isBefore(cierra)) {
+      throw AppException('FUERA_HORARIO', 'La biblioteca cierra a las ${hhmm(cierra)}.');
+    }
+    if (p.inicio.isBefore(abre.subtract(const Duration(minutes: 1)))) {
+      throw AppException('FUERA_HORARIO', 'La biblioteca abre a las ${hhmm(abre)}.');
+    }
+    if (p.fin.isAfter(cierra)) {
+      throw AppException(
+          'FUERA_HORARIO', 'La biblioteca cierra a las ${hhmm(cierra)}. Elige una duración más corta.');
+    }
+  }
+
   int pausasHoyDe(String usuarioId) {
     final hoy = ahora();
     var n = 0;
@@ -391,9 +407,10 @@ class _FakeBase {
   Stream<Ajustes> watchAjustes() => vigilar(() => ajustes);
 
   Future<void> setModoDemo(bool demo) async {
-    ajustes = demo
-        ? Ajustes.demo(enRedUniversidad: ajustes.enRedUniversidad)
-        : Ajustes.normales(enRedUniversidad: ajustes.enRedUniversidad);
+    ajustes = (demo
+            ? Ajustes.demo(enRedUniversidad: ajustes.enRedUniversidad)
+            : Ajustes.normales(enRedUniversidad: ajustes.enRedUniversidad))
+        .conHorario(ajustes.aperturaMin, ajustes.cierreMin);
     notificar();
   }
 

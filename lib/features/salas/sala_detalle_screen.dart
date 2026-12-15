@@ -8,6 +8,7 @@ import '../../core/formato.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
 import '../../providers.dart';
+import '../../ui/widgets/ampliar_dialogo.dart';
 import '../../ui/widgets/comunes.dart';
 import '../puestos/reservar_puesto_sheet.dart';
 
@@ -139,19 +140,7 @@ class _ReservaSala extends ConsumerWidget {
     }
 
     Future<void> ampliar() async {
-      final extra = await showDialog<Duration>(
-        context: context,
-        builder: (c) => SimpleDialog(
-          title: const Text('Ampliar reserva'),
-          children: [
-            for (final m in [30, 60])
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(c, Duration(minutes: m)),
-                child: Text('+ ${duracionTexto(Duration(minutes: m))}'),
-              ),
-          ],
-        ),
-      );
+      final extra = await elegirAmpliacion(context, r, ref.read(ajustesActualesProvider), minutos: const [30, 60]);
       if (extra != null && context.mounted) {
         await ejecutar(context, () => ref.read(puestosRepositoryProvider).ampliarReserva(r.id, extra),
             exito: 'Reserva ampliada.');

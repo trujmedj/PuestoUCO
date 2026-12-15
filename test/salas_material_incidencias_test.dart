@@ -1,12 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:puesto_uco/core/errores.dart';
 import 'package:puesto_uco/data/fake/fake_backend.dart';
 import 'package:puesto_uco/domain/modelos.dart';
 import 'package:puesto_uco/domain/reglas_prestamo.dart';
 
 import 'helpers.dart';
 
-Matcher conCodigo(String codigo) => isA<AppException>().having((e) => e.codigo, 'codigo', codigo);
 
 void main() {
   late RelojFalso reloj;

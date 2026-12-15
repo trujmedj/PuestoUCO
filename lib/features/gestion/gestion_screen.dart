@@ -11,6 +11,7 @@ import '../../providers.dart';
 import '../../ui/widgets/comunes.dart';
 import '../objetos/mis_objetos_screen.dart' show grabarEtiqueta;
 import 'bloquear_dialogo.dart';
+import 'etiqueta_recurso.dart';
 
 /// Gestión del personal (mockup 11): resumen y KPI, puestos, incidencias,
 /// inventario y objetos encontrados.
@@ -63,6 +64,8 @@ class _Resumen extends ConsumerWidget {
       builder: (r) => ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
+          const TarjetaHorario(),
+          const SizedBox(height: 12),
           if (r.reservasAnalizadas == 0)
             const CajaInfo(texto: 'Sin datos del periodo.', icono: Icons.info_outline)
           else ...[
@@ -234,59 +237,87 @@ class _Puestos extends ConsumerStatefulWidget {
 }
 
 class _PuestosState extends ConsumerState<_Puestos> {
+  static const _salas = 'Salas';
   String _zona = 'B';
 
   @override
   Widget build(BuildContext context) {
     final zonas = ref.watch(zonasProvider).valueOrNull ?? const ['A', 'B', 'C'];
-    final puestos = ref.watch(puestosZonaProvider(_zona));
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
         SegmentedButton<String>(
-          segments: [for (final z in zonas) ButtonSegment(value: z, label: Text('Zona $z'))],
+          segments: [
+            for (final z in zonas) ButtonSegment(value: z, label: Text('Zona $z')),
+            const ButtonSegment(value: _salas, label: Text('Salas')),
+          ],
           selected: {_zona},
           showSelectedIcon: false,
           onSelectionChanged: (s) => setState(() => _zona = s.first),
         ),
+        const SizedBox(height: 8),
+        const CajaInfo(
+          texto: 'Desde el menú de cada recurso puedes bloquearlo o grabar su etiqueta NFC.',
+          icono: Icons.contactless_outlined,
+        ),
         const SizedBox(height: 12),
-        Asincrono<List<PuestoVista>>(
-          valor: puestos,
-          builder: (lista) => Card(
-            child: Column(
-              children: [
-                for (final p in lista)
-                  ListTile(
-                    leading: Icon(iconoEstado(p.estado), color: colorEstado(p.estado)),
-                    title: Row(
-                      children: [
-                        Text(p.recurso.codigo, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        if (p.incidenciasAbiertas > 0) ...[
-                          const SizedBox(width: 6),
-                          const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.ambarTexto),
-                        ],
-                      ],
-                    ),
-                    subtitle: Text(p.estado == EstadoRecurso.bloqueado && p.recurso.bloqueo != null
-                        ? 'Bloqueado hasta ${fechaHora(p.recurso.bloqueo!.fin)} · ${p.recurso.motivoBloqueo ?? ''}'
-                        : textoEstadoRecurso(p.estado)),
-                    trailing: p.estado == EstadoRecurso.bloqueado
-                        ? TextButton(
-                            onPressed: () => ejecutar(
-                                context, () => ref.read(gestionRepositoryProvider).desbloquearPuesto(p.recurso.id),
-                                exito: '${p.recurso.codigo} desbloqueado.'),
-                            child: const Text('Desbloquear'),
-                          )
-                        : TextButton(
-                            onPressed: () => mostrarBloquearPuesto(context, ref, p.recurso),
-                            child: const Text('Bloquear'),
-                          ),
-                  ),
-              ],
+        if (_zona == _salas)
+          Asincrono<List<SalaVista>>(
+            valor: ref.watch(salasProvider),
+            builder: (lista) => Card(
+              child: Column(
+                children: [for (final s in lista) _filaRecurso(context, s.sala, s.estado, 0)],
+              ),
+            ),
+          )
+        else
+          Asincrono<List<PuestoVista>>(
+            valor: ref.watch(puestosZonaProvider(_zona)),
+            builder: (lista) => Card(
+              child: Column(
+                children: [for (final p in lista) _filaRecurso(context, p.recurso, p.estado, p.incidenciasAbiertas)],
+              ),
             ),
           ),
-        ),
       ],
+    );
+  }
+
+  Widget _filaRecurso(BuildContext context, Recurso r, EstadoRecurso estado, int incidencias) {
+    final bloqueado = estado == EstadoRecurso.bloqueado;
+    return ListTile(
+      leading: Icon(iconoEstado(estado), color: colorEstado(estado)),
+      title: Row(
+        children: [
+          Text(r.tipo == TipoRecurso.sala ? r.nombre : r.codigo, style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (incidencias > 0) ...[
+            const SizedBox(width: 6),
+            const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.ambarTexto),
+          ],
+        ],
+      ),
+      subtitle: Text(bloqueado && r.bloqueo != null
+          ? 'Bloqueado hasta ${fechaHora(r.bloqueo!.fin)} · ${r.motivoBloqueo ?? ''}'
+          : textoEstadoRecurso(estado)),
+      trailing: PopupMenuButton<String>(
+        onSelected: (v) {
+          switch (v) {
+            case 'bloquear':
+              mostrarBloquearPuesto(context, ref, r);
+            case 'desbloquear':
+              ejecutar(context, () => ref.read(gestionRepositoryProvider).desbloquearPuesto(r.id),
+                  exito: '${r.codigo} desbloqueado.');
+            case 'etiqueta':
+              grabarEtiquetaRecurso(context, ref, r);
+          }
+        },
+        itemBuilder: (_) => [
+          bloqueado
+              ? const PopupMenuItem(value: 'desbloquear', child: Text('Desbloquear'))
+              : const PopupMenuItem(value: 'bloquear', child: Text('Bloquear')),
+          const PopupMenuItem(value: 'etiqueta', child: Text('Grabar etiqueta NFC')),
+        ],
+      ),
     );
   }
 }
@@ -472,6 +503,7 @@ class _Inventario extends ConsumerWidget {
                           onSelected: (v) => _accionMaterial(context, ref, m, v),
                           itemBuilder: (_) => [
                             const PopupMenuItem(value: 'editar', child: Text('Modificar')),
+                            const PopupMenuItem(value: 'etiqueta', child: Text('Grabar etiqueta NFC nueva')),
                             if (m.estado != EstadoMaterial.mantenimiento)
                               const PopupMenuItem(value: 'incidencia', child: Text('Registrar incidencia')),
                             const PopupMenuItem(value: 'baja', child: Text('Dar de baja')),
@@ -501,6 +533,8 @@ class _Inventario extends ConsumerWidget {
         if (desc == null || !context.mounted) return;
         await ejecutar(context, () => repo.registrarIncidenciaMaterial(m.recurso.id, desc),
             exito: 'Incidencia registrada: el material pasa a mantenimiento.');
+      case 'etiqueta':
+        await grabarEtiquetaRecurso(context, ref, m.recurso);
       case 'baja':
         final si = await confirmar(context,
             titulo: 'Dar de baja ${m.recurso.nombre}',

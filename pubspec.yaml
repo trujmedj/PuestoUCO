@@ -16,6 +16,9 @@ dependencies:
   nfc_manager: ^3.5.0
   mobile_scanner: ^6.0.2
   image_picker: ^1.1.2
+  # Notificaciones locales programadas (fin del pomodoro, vencimientos)
+  flutter_local_notifications: ^17.2.4
+  timezone: ^0.9.4
   # Backend (apartado 1.4)
   supabase_flutter: ^2.8.0
 

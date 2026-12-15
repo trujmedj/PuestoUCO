@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/ajustes.dart';
 import '../../core/formato.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
@@ -53,12 +54,19 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
     super.dispose();
   }
 
-  List<DateTime?> _opcionesInicio(DateTime ahora) {
-    final base = inicioDia(ahora).add(Duration(days: _manana ? 1 : 0));
-    final opciones = <DateTime?>[if (!_manana) null];
-    var t = _manana ? base.add(const Duration(hours: 8)) : _siguienteMediaHora(ahora);
-    final limite = base.add(const Duration(hours: 22));
-    while (t.isBefore(limite)) {
+  /// Horas de inicio posibles dentro del horario de la biblioteca (null = ahora).
+  List<DateTime?> _opcionesInicio(DateTime ahora, Ajustes ajustes) {
+    final dia = inicioDia(ahora).add(Duration(days: _manana ? 1 : 0));
+    final abre = ajustes.apertura(dia);
+    final ultimo = ajustes.cierre(dia).subtract(const Duration(minutes: 15));
+    final opciones = <DateTime?>[];
+    if (!_manana && !ahora.isBefore(abre) && !ahora.isAfter(ultimo)) opciones.add(null);
+    var t = abre;
+    if (!_manana) {
+      final siguiente = _siguienteMediaHora(ahora);
+      if (siguiente.isAfter(t)) t = siguiente;
+    }
+    while (!t.isAfter(ultimo)) {
       opciones.add(t);
       t = t.add(const Duration(minutes: 30));
     }
@@ -107,9 +115,18 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
   Widget build(BuildContext context) {
     final ajustes = ref.watch(ajustesActualesProvider);
     final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
-    final opciones = _opcionesInicio(ahora);
+    final opciones = _opcionesInicio(ahora, ajustes);
+    final cerrado = opciones.isEmpty || (widget.soloAhora && !opciones.contains(null));
     if (!opciones.contains(_inicio)) _inicio = opciones.isEmpty ? null : opciones.first;
-    final maxMin = ajustes.maxDuracionReserva.inMinutes;
+    // La reserva no puede pasar de la hora de cierre de la biblioteca.
+    final inicio = _inicio ?? ahora;
+    final cierre = ajustes.cierre(inicio);
+    final hastaCierre = cierre.difference(inicio).inMinutes;
+    var maxMin = ajustes.maxDuracionReserva.inMinutes;
+    if (hastaCierre < maxMin) maxMin = (hastaCierre ~/ 15) * 15;
+    if (maxMin < 15) maxMin = 15;
+    if (_duracion.inMinutes > maxMin) _duracion = Duration(minutes: maxMin);
+    if (_duracion.inMinutes < 15) _duracion = const Duration(minutes: 15);
     final r = widget.recurso;
 
     return Padding(
@@ -159,15 +176,32 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
               ),
               const SizedBox(height: 12),
             ],
-            Text('Duración: ${duracionTexto(_duracion)}', style: const TextStyle(fontWeight: FontWeight.w600)),
-            Slider(
-              value: _duracion.inMinutes.toDouble().clamp(30.0, maxMin.toDouble()),
-              min: 30,
-              max: maxMin.toDouble(),
-              divisions: (maxMin - 30) ~/ 30,
-              label: duracionTexto(_duracion),
-              onChanged: (v) => setState(() => _duracion = Duration(minutes: v.round())),
-            ),
+            if (cerrado)
+              CajaInfo(
+                texto: _manana
+                    ? 'La biblioteca no tiene horario disponible mañana.'
+                    : 'La biblioteca está cerrada ahora (horario ${hhmmDeMinutos(ajustes.aperturaMin)}–'
+                        '${hhmmDeMinutos(ajustes.cierreMin)}). Puedes reservar para mañana.',
+                icono: Icons.lock_clock,
+                color: AppColors.ambarAviso,
+              )
+            else ...[
+              Text('Duración: ${duracionTexto(_duracion)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (maxMin > 15)
+                Slider(
+                  value: _duracion.inMinutes.toDouble().clamp(15.0, maxMin.toDouble()),
+                  min: 15,
+                  max: maxMin.toDouble(),
+                  divisions: (maxMin - 15) ~/ 15,
+                  label: duracionTexto(_duracion),
+                  onChanged: (v) => setState(() => _duracion = Duration(minutes: (v / 15).round() * 15)),
+                ),
+              Text(
+                'Hasta las ${hhmm(inicio.add(_duracion))} · la biblioteca cierra a las ${hhmm(cierre)}',
+                style: const TextStyle(fontSize: 12.5, color: AppColors.grisPizarra),
+              ),
+              const SizedBox(height: 8),
+            ],
             FutureBuilder<List<Periodo>>(
               future: _ocupados,
               builder: (context, snap) {
@@ -220,7 +254,7 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
               ),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _enviando ? null : _confirmar,
+              onPressed: _enviando || cerrado ? null : _confirmar,
               child: Text(_enviando ? 'Reservando…' : 'Confirmar reserva'),
             ),
           ],

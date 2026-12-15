@@ -73,6 +73,10 @@ class AppException implements Exception {
     'CODIGO': 'El código está vacío o ya existe.',
     'EN_PRESTAMO': 'No se puede dar de baja: está prestado.',
     'CONTRASENA': 'La contraseña debe tener al menos 8 caracteres.',
+    'FUERA_HORARIO': 'La franja está fuera del horario de la biblioteca.',
+    'CIERRE': 'No se puede ampliar más allá del cierre de la biblioteca.',
+    'HORARIO': 'La hora de apertura tiene que ser anterior a la de cierre.',
+    'TOKEN': 'El identificador de la etiqueta no es válido.',
   };
 
   /// Traduce el código que devuelve una función RPC (raise exception 'CODIGO').

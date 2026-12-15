@@ -39,3 +39,6 @@ bool mismoDia(DateTime a, DateTime b) =>
 DateTime inicioDia(DateTime d) => DateTime(d.year, d.month, d.day);
 
 String porcentaje(double v) => '${(v * 100).round()} %';
+
+/// 510 -> "08:30"
+String hhmmDeMinutos(int minutos) => '${dosCifras(minutos ~/ 60)}:${dosCifras(minutos % 60)}';

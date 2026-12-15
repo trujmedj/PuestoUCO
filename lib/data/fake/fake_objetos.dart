@@ -10,11 +10,14 @@ mixin _ObjetosFake on _FakeBase {
   String nuevoTokenObjeto() => _tokenAleatorio('o');
 
   Future<void> registrarObjeto(
-      {required String nombre, required String categoria, required String token, String descripcion = ''}) async {
+      {required String nombre, required String categoria, String? token, String descripcion = ''}) async {
     final yo = requerirSesion();
     await latencia();
-    final enUso = recursos.values.any((r) => r.token == token) || objetos.values.any((o) => o.token == token);
-    if (enUso) throw AppException.etiquetaEnUso;
+    final t = token?.trim() ?? '';
+    if (t.isNotEmpty) {
+      final enUso = recursos.values.any((r) => r.token == t) || objetos.values.any((o) => o.token == t);
+      if (enUso) throw AppException.etiquetaEnUso;
+    }
     if (nombre.trim().isEmpty) throw const AppException('NOMBRE', 'Indica un nombre para el objeto.');
     final id = nuevoId('o_');
     objetos[id] = ObjetoPersonal(
@@ -22,7 +25,7 @@ mixin _ObjetosFake on _FakeBase {
       duenoId: yo.id,
       nombre: nombre.trim(),
       categoria: categoria,
-      token: token,
+      token: t,
       descripcion: descripcion.trim(),
     );
     registrarEvento('objeto_registrado');

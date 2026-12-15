@@ -1,3 +1,5 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:puesto_uco/core/errores.dart';
 import 'package:puesto_uco/data/fake/fake_backend.dart';
 import 'package:puesto_uco/domain/modelos.dart';
 
@@ -54,3 +56,7 @@ FakeBackend backendDePrueba(RelojFalso reloj, {int estudiantes = 3}) {
   );
   return b;
 }
+
+/// Comprueba el código de una AppException.
+Matcher conCodigo(String codigo) =>
+    isA<AppException>().having((e) => e.codigo, 'codigo', codigo);

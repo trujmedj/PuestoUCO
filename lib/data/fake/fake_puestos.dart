@@ -86,6 +86,7 @@ mixin _PuestosFake on _FakeBase {
     final ini = inicio.isBefore(t) ? t : inicio;
     comprobarDuracion(inicio, duracion);
     final periodo = Periodo(ini, ini.add(duracion));
+    comprobarHorario(periodo);
     comprobarBloqueo(puesto, periodo);
     if (reservaPuestoActivaDe(yo.id) != null) throw AppException.limiteReservas;
     comprobarSolape(recursoId, periodo);
@@ -188,6 +189,11 @@ mixin _PuestosFake on _FakeBase {
     if (!esMiembro) throw AppException.noEsTuya;
     if (r.tipo == TipoRecurso.puesto && r.estado == EstadoReserva.reservado) {
       throw const AppException('TRANSICION', 'Haz check-in antes de ampliar la reserva.');
+    }
+    final cierra = ajustes.cierre(r.inicio);
+    if (r.fin.add(extra).isAfter(cierra)) {
+      throw AppException(
+          'CIERRE', 'No se puede ampliar más allá del cierre de la biblioteca (${hhmm(cierra)}).');
     }
     final nuevo = Periodo(r.inicio, r.fin.add(extra));
     final tramo = Periodo(r.fin, r.fin.add(extra));

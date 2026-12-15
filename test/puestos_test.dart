@@ -132,4 +132,51 @@ void main() {
           b.ampliarReserva(r.id, const Duration(minutes: 30)), throwsA(conCodigo('SIGUIENTE_RESERVADA')));
     });
   });
+
+  group('Horario de la biblioteca', () {
+    test('no se reserva ni se amplía más allá del cierre', () async {
+      final b = backendDePrueba(reloj); // 10:00
+      b.usuarioActualId = 'staff';
+      await b.setHorario(8 * 60, 12 * 60); // 08:00-12:00
+      b.usuarioActualId = 'u0';
+      await expectLater(b.reservarPuesto('p1', reloj.ahora, const Duration(hours: 3)),
+          throwsA(conCodigo('FUERA_HORARIO')));
+      final r = await b.reservarPuesto('p1', reloj.ahora, const Duration(hours: 1));
+      await b.hacerCheckIn(r.id);
+      await expectLater(b.ampliarReserva(r.id, const Duration(minutes: 90)), throwsA(conCodigo('CIERRE')));
+      await b.ampliarReserva(r.id, const Duration(minutes: 60));
+      expect(b.reservas[r.id]!.fin, DateTime(2026, 12, 14, 12));
+    });
+
+    test('solo el personal cambia el horario', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      await expectLater(b.setHorario(8 * 60, 20 * 60), throwsA(conCodigo('SOLO_PERSONAL')));
+      b.usuarioActualId = 'staff';
+      await expectLater(b.setHorario(20 * 60, 8 * 60), throwsA(conCodigo('HORARIO')));
+    });
+  });
+
+  group('Etiquetas y objetos', () {
+    test('al grabar una etiqueta nueva la anterior deja de funcionar', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'staff';
+      await b.vincularEtiqueta('p1', 'tnueva123');
+      await expectLater(b.contextoEtiqueta('tokpuesto1'), throwsA(isA<AppException>()));
+      final c = await b.contextoEtiqueta('tnueva123');
+      expect(c.token, 'tnueva123');
+      b.usuarioActualId = 'u0';
+      await expectLater(b.vincularEtiqueta('p1', 'totra4567'), throwsA(conCodigo('SOLO_PERSONAL')));
+    });
+
+    test('un objeto se puede registrar sin etiqueta', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      await b.registrarObjeto(nombre: 'Botella', categoria: 'botella');
+      final o = b.objetos.values.single;
+      expect(o.token, isEmpty);
+      await b.marcarPerdido(o.id, true);
+      expect(b.objetos[o.id]!.perdido, isTrue);
+    });
+  });
 }

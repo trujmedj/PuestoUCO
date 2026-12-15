@@ -78,6 +78,41 @@ subprojects {
   Escribir $raiz $r
 }
 
+Write-Host "3c/4 Notificaciones locales: permisos, receivers y desugaring..." -ForegroundColor Cyan
+$manifest = "android/app/src/main/AndroidManifest.xml"
+$xml = Get-Content $manifest -Raw
+if ($xml -notmatch "POST_NOTIFICATIONS") {
+  $permNotif = @"
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+"@
+  $xml = [regex]::Replace($xml, '(<manifest[^>]*>)', "`$1$permNotif", 1)
+}
+if ($xml -notmatch "ScheduledNotificationReceiver") {
+  $receivers = @"
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+"@
+  $xml = [regex]::Replace($xml, '(\s*<meta-data\s+android:name="flutterEmbedding")', "`n$receivers`$1", 1)
+}
+Escribir $manifest $xml
+$gradle = Get-ChildItem "android/app/build.gradle*" | Select-Object -First 1
+$g = Get-Content $gradle.FullName -Raw
+if ($g -notmatch "isCoreLibraryDesugaringEnabled") {
+  $g = [regex]::Replace($g, '(compileOptions \{)', "`$1`n        isCoreLibraryDesugaringEnabled = true", 1)
+  $g = $g.TrimEnd() + "`n`ndependencies {`n    coreLibraryDesugaring(`"com.android.tools:desugar_jdk_libs:2.1.4`")`n}`n"
+}
+Escribir $gradle.FullName $g
+
 Write-Host "4/4 Descargando dependencias..." -ForegroundColor Cyan
 flutter pub get
 

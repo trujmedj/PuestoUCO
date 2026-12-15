@@ -19,6 +19,8 @@ class Ajustes {
     required this.quorumSala,
     required this.modoDemo,
     required this.enRedUniversidad,
+    this.aperturaMin = 8 * 60 + 30,
+    this.cierreMin = 21 * 60 + 30,
   });
 
   factory Ajustes.normales({bool enRedUniversidad = true}) => Ajustes(
@@ -81,7 +83,38 @@ class Ajustes {
   /// Simula si la petición sale de la red de la universidad (antifraude nivel 2).
   final bool enRedUniversidad;
 
-  Ajustes conRed(bool valor) => modoDemo
-      ? Ajustes.demo(enRedUniversidad: valor)
-      : Ajustes.normales(enRedUniversidad: valor);
+  /// Horario de la biblioteca en minutos desde medianoche. Lo configura el
+  /// personal; las reservas y ampliaciones no pueden pasar del cierre.
+  final int aperturaMin;
+  final int cierreMin;
+
+  DateTime apertura(DateTime dia) => DateTime(dia.year, dia.month, dia.day).add(Duration(minutes: aperturaMin));
+
+  DateTime cierre(DateTime dia) => DateTime(dia.year, dia.month, dia.day).add(Duration(minutes: cierreMin));
+
+  Ajustes conRed(bool valor) =>
+      (modoDemo ? Ajustes.demo(enRedUniversidad: valor) : Ajustes.normales(enRedUniversidad: valor))
+          .conHorario(aperturaMin, cierreMin);
+
+  Ajustes conHorario(int apertura, int cierre) => Ajustes(
+        ventanaCheckIn: ventanaCheckIn,
+        duracionPausa: duracionPausa,
+        maxDuracionReserva: maxDuracionReserva,
+        ventanaQuorum: ventanaQuorum,
+        reservaMaterial: reservaMaterial,
+        plazoPrestamo: plazoPrestamo,
+        avisoAntes: avisoAntes,
+        validezAlerta: validezAlerta,
+        pomodoroEstudio: pomodoroEstudio,
+        pomodoroDescanso: pomodoroDescanso,
+        bloqueoPenalizacion: bloqueoPenalizacion,
+        ventanaNoShows: ventanaNoShows,
+        maxPausasDia: maxPausasDia,
+        noShowsParaBloqueo: noShowsParaBloqueo,
+        quorumSala: quorumSala,
+        modoDemo: modoDemo,
+        enRedUniversidad: enRedUniversidad,
+        aperturaMin: apertura,
+        cierreMin: cierre,
+      );
 }

@@ -5,6 +5,7 @@ import 'data/fake/fake_backend.dart';
 import 'data/repositorios.dart';
 import 'domain/modelos.dart';
 import 'services/nfc_service.dart';
+import 'services/notificaciones_service.dart';
 
 // ---------------------------------------------------------------------------
 // Inyección de dependencias. Para pasar a Supabase basta con cambiar los
@@ -33,6 +34,9 @@ final estudioRepositoryProvider = Provider<EstudioRepository>((ref) => ref.watch
 final gestionRepositoryProvider = Provider<GestionRepository>((ref) => ref.watch(backendProvider));
 
 final nfcServiceProvider = Provider<NfcService>((ref) => NfcManagerService());
+
+/// main.dart lo sustituye por NotificacionesLocales ya iniciado.
+final notificacionesProvider = Provider<NotificacionesService>((ref) => NotificacionesEnMemoria());
 
 /// Reloj del servidor. En la app real el servidor decide los vencimientos;
 /// el cliente solo pinta la cuenta atrás.

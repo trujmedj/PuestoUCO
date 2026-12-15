@@ -114,8 +114,9 @@ abstract interface class MaterialRepository {
 abstract interface class ObjetosRepository {
   Stream<List<ObjetoPersonal>> watchMisObjetos();
   String nuevoTokenObjeto();
+  /// [token] es null si el objeto se registra sin etiqueta.
   Future<void> registrarObjeto(
-      {required String nombre, required String categoria, required String token, String descripcion = ''});
+      {required String nombre, required String categoria, String? token, String descripcion = ''});
   Future<void> marcarPerdido(String objetoId, bool perdido);
 
   /// Ficha pública mínima (función RPC pública, sin sesión).
@@ -148,6 +149,13 @@ abstract interface class GestionRepository {
 
   /// Solo para demos: rellena el mapa con ocupación aleatoria anónima.
   Future<void> rellenarMapaDemo();
+
+  /// Horario de la biblioteca en minutos desde medianoche.
+  Future<void> setHorario(int aperturaMin, int cierreMin);
+
+  /// Graba o sustituye la etiqueta de un puesto, sala o material: el token
+  /// anterior deja de funcionar.
+  Future<void> vincularEtiqueta(String recursoId, String token);
 }
 
 /// Todo el backend: lo implementan FakeBackend (memoria) y SupabaseBackend.

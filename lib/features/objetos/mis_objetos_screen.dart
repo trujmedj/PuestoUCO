@@ -27,7 +27,7 @@ class MisObjetosScreen extends ConsumerWidget {
         subtitulo: 'Pegatinas NFC vinculadas',
         acciones: [
           IconButton(
-            tooltip: 'Vincular pegatina',
+            tooltip: 'Añadir objeto',
             onPressed: () => vincularPegatina(context, ref),
             icon: const Icon(Icons.add),
           ),
@@ -41,7 +41,8 @@ class MisObjetosScreen extends ConsumerWidget {
             builder: (lista) {
               if (lista.isEmpty) {
                 return const Vacio(
-                    icono: Icons.sell_outlined, texto: 'Pega una pegatina NFC en tus cosas y vincúlala aquí.');
+                    icono: Icons.sell_outlined,
+                    texto: 'Registra tus cosas, con o sin pegatina NFC, para que te avisemos si aparecen.');
               }
               final perdidos = lista.where((o) => o.perdido).toList();
               return Column(
@@ -64,7 +65,7 @@ class MisObjetosScreen extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(o.nombre, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                  const Text('Pegatina vinculada',
+                                  Text(o.token.isEmpty ? 'Sin etiqueta' : 'Pegatina vinculada',
                                       style: TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
                                 ],
                               ),
@@ -92,7 +93,10 @@ class MisObjetosScreen extends ConsumerWidget {
                           children: [
                             Text('${o.nombre} marcada como perdida', style: const TextStyle(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 4),
-                            const Text('Quien escanee la pegatina verá una ficha mínima y podrá avisarte sin ver tus datos.',
+                            Text(
+                                o.token.isEmpty
+                                    ? 'No tiene etiqueta: te avisaremos si la biblioteca publica un objeto parecido.'
+                                    : 'Quien escanee la pegatina verá una ficha mínima y podrá avisarte sin ver tus datos.',
                                 style: TextStyle(fontSize: 12.5)),
                             const SizedBox(height: 10),
                             FilledButton(
@@ -113,7 +117,7 @@ class MisObjetosScreen extends ConsumerWidget {
           FilledButton.icon(
             onPressed: () => vincularPegatina(context, ref),
             icon: const Icon(Icons.contactless_outlined),
-            label: const Text('Vincular una pegatina nueva'),
+            label: const Text('Añadir objeto'),
           ),
           const TituloSeccion('Encontrados en la biblioteca'),
           if (encontrados.isEmpty)
@@ -169,7 +173,8 @@ class MisObjetosScreen extends ConsumerWidget {
                   ejecutar(context, () => repo.marcarPerdido(o.id, false), exito: 'Ficha pública desactivada.');
                 },
               ),
-            ListTile(
+            if (o.token.isNotEmpty)
+              ListTile(
               leading: const Icon(Icons.public),
               title: const Text('Ver ficha pública'),
               subtitle: const Text('Lo que ve quien escanea la pegatina'),
@@ -191,6 +196,7 @@ Future<void> vincularPegatina(BuildContext context, WidgetRef ref) async {
   final nombre = TextEditingController();
   final descripcion = TextEditingController();
   var categoria = 'mochila';
+  var conPegatina = false;
   final datos = await showDialog<bool>(
     context: context,
     builder: (c) => StatefulBuilder(
@@ -216,12 +222,30 @@ Future<void> vincularPegatina(BuildContext context, WidgetRef ref) async {
                     ),
                 ],
               ),
+              const SizedBox(height: 14),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, icon: Icon(Icons.label_off_outlined), label: Text('Sin etiqueta')),
+                  ButtonSegment(value: true, icon: Icon(Icons.contactless_outlined), label: Text('Pegatina NFC')),
+                ],
+                selected: {conPegatina},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => conPegatina = v.first),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                conPegatina
+                    ? 'Grabarás una pegatina NFC: quien la escanee podrá avisarte sin ver tus datos.'
+                    : 'Sin etiqueta: si lo pierdes, te avisaremos cuando la biblioteca publique algo parecido.',
+                style: const TextStyle(fontSize: 12.5),
+              ),
             ],
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Siguiente')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true), child: Text(conPegatina ? 'Siguiente' : 'Guardar')),
         ],
       ),
     ),
@@ -237,13 +261,16 @@ Future<void> vincularPegatina(BuildContext context, WidgetRef ref) async {
   }
 
   final repo = ref.read(objetosRepositoryProvider);
-  final token = repo.nuevoTokenObjeto();
-  final grabada = await grabarEtiqueta(context, ref, AppConfig.urlEtiqueta(token));
-  if (!grabada || !context.mounted) return;
+  String? token;
+  if (conPegatina) {
+    token = repo.nuevoTokenObjeto();
+    final grabada = await grabarEtiqueta(context, ref, AppConfig.urlEtiqueta(token));
+    if (!grabada || !context.mounted) return;
+  }
   await ejecutar(
     context,
     () => repo.registrarObjeto(nombre: textoNombre, categoria: categoria, token: token, descripcion: textoDescripcion),
-    exito: 'Objeto registrado con su pegatina.',
+    exito: conPegatina ? 'Objeto registrado con su pegatina.' : 'Objeto registrado sin etiqueta.',
   );
 }
 

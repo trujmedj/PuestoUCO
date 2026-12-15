@@ -56,6 +56,13 @@ En **Perfil → Demostración**:
 - **Modo demo**: check-in 1 min, pausa 2 min, quórum 2 min, préstamo 3 min (apartado 1.3).
 - **Conectado a la red de la universidad**: desactívalo para ver cómo se rechaza el check-in.
 
+### Novedades (diciembre)
+
+- **Horario de la biblioteca**: el personal lo cambia en *Gestión → Resumen → Horario* (por defecto 08:30–21:30). No se puede reservar fuera de horario ni ampliar más allá del cierre (`FUERA_HORARIO`, `CIERRE`). Si pruebas la app de noche, cambia antes el horario con la cuenta `biblioteca@uco.es`.
+- **Etiquetas NFC desde la app**: en *Gestión → Puestos* (también salas) e *Inventario*, menú ⋮ → *Grabar etiqueta NFC*. Se escribe un token nuevo en la pegatina y el anterior deja de funcionar.
+- **Objetos sin etiqueta**: en *Mis objetos* se pueden registrar sin pegatina (opción por defecto). Se pueden marcar como perdidos y entran en las coincidencias de objetos encontrados, pero no tienen ficha pública.
+- **Aviso al acabar cada fase del pomodoro**: notificación del sistema aunque la app esté en segundo plano (Android 13+ pide permiso la primera vez).
+
 ## 3. Pruebas
 
 ```powershell

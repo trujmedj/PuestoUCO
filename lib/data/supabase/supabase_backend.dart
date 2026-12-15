@@ -760,7 +760,7 @@ class SupabaseBackend implements Backend {
 
   @override
   Future<void> registrarObjeto(
-          {required String nombre, required String categoria, required String token, String descripcion = ''}) =>
+          {required String nombre, required String categoria, String? token, String descripcion = ''}) =>
       _rpc('registrar_objeto',
           {'p_nombre': nombre, 'p_categoria': categoria, 'p_token': token, 'p_descripcion': descripcion});
 
@@ -907,4 +907,15 @@ class SupabaseBackend implements Backend {
 
   @override
   Future<void> rellenarMapaDemo() => _rpc('demo_rellenar_mapa');
+
+  @override
+  Future<void> setHorario(int aperturaMin, int cierreMin) async {
+    String hora(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+    await _rpc('set_horario', {'p_apertura': hora(aperturaMin), 'p_cierre': hora(cierreMin)});
+    await _cargarAjustes();
+  }
+
+  @override
+  Future<void> vincularEtiqueta(String recursoId, String token) =>
+      _rpc('vincular_etiqueta', {'p_recurso': recursoId, 'p_token': token});
 }

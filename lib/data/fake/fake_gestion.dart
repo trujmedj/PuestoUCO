@@ -46,6 +46,31 @@ mixin _GestionFake on _FakeBase {
     notificar();
   }
 
+  Future<void> setHorario(int aperturaMin, int cierreMin) async {
+    await latencia();
+    requerirPersonal();
+    if (aperturaMin >= cierreMin) {
+      throw const AppException('HORARIO', 'La hora de apertura tiene que ser anterior a la de cierre.');
+    }
+    ajustes = ajustes.conHorario(aperturaMin, cierreMin);
+    registrarEvento('horario');
+    notificar();
+  }
+
+  Future<void> vincularEtiqueta(String recursoId, String token) async {
+    await latencia();
+    requerirPersonal();
+    final r = recursoOError(recursoId);
+    if (!RegExp(r'^[A-Za-z0-9_-]{6,64}$').hasMatch(token)) {
+      throw const AppException('TOKEN', 'El identificador de la etiqueta no es válido.');
+    }
+    final enUso = recursos.values.any((x) => x.token == token) || objetos.values.any((o) => o.token == token);
+    if (enUso) throw AppException.etiquetaEnUso;
+    recursos[r.id] = r.copyWith(token: token);
+    registrarEvento('etiqueta_vinculada', recursoId: r.id);
+    notificar();
+  }
+
   ResumenOcupacion _calcularResumen() {
     final t = ahora();
     final hoy = inicioDia(t);

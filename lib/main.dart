@@ -7,11 +7,14 @@ import 'core/router.dart';
 import 'core/theme.dart';
 import 'data/supabase/supabase_backend.dart';
 import 'providers.dart';
+import 'services/notificaciones_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  final overrides = <Override>[];
+  final notificaciones = NotificacionesLocales();
+  await notificaciones.iniciar();
+  final overrides = <Override>[notificacionesProvider.overrideWithValue(notificaciones)];
   if (AppConfig.usarSupabase) {
     await Supabase.initialize(url: AppConfig.supabaseUrl, anonKey: AppConfig.supabaseClave);
     final backend = SupabaseBackend(Supabase.instance.client);
