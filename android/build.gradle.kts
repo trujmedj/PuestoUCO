@@ -27,6 +27,13 @@ subprojects {
         }
     }
 }
+// El lint de Android de algunas versiones falla analizando plugins de terceros
+// (image_picker) al compilar en release. No aporta nada al APK: se desactiva.
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach {
+        enabled = false
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }
