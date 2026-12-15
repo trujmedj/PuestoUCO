@@ -14,7 +14,8 @@ create or replace function privado.apertura_de(p timestamptz)
 returns timestamptz language sql stable set search_path = '' as $$
   select ((p at time zone 'Europe/Madrid')::date + a.hora_apertura) at time zone 'Europe/Madrid'
     from public.ajustes a where a.id;
-$$;
+$$;  
+
 
 create or replace function privado.cierre_de(p timestamptz)
 returns timestamptz language sql stable set search_path = '' as $$
