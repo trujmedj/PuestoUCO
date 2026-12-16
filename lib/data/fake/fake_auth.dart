@@ -51,6 +51,48 @@ mixin _AuthFake on _FakeBase {
     notificar();
   }
 
+  bool _recuperacionPendiente = false;
+
+  bool get recuperacionPendiente => _recuperacionPendiente;
+
+  Stream<bool> watchRecuperacionPendiente() => vigilar(() => _recuperacionPendiente);
+
+  void limpiarRecuperacionPendiente() {
+    _recuperacionPendiente = false;
+    notificar();
+  }
+
+  Future<void> recuperarContrasena(String email) async {
+    await latencia();
+    final correo = email.trim().toLowerCase();
+    if (!AppConfig.esCorreoInstitucional(correo)) throw AppException.correoNoInstitucional;
+    if (!perfiles.values.any((p) => p.email == correo)) {
+      throw const AppException('USUARIO_NO_ENCONTRADO', 'No hay ninguna cuenta con ese correo.');
+    }
+  }
+
+  Future<void> actualizarContrasena(String nuevaContrasena) async {
+    final yo = requerirSesion();
+    await latencia();
+    if (nuevaContrasena.length < 8) {
+      throw const AppException('CONTRASENA', 'La contraseña debe tener al menos 8 caracteres.');
+    }
+    contrasenas[yo.email] = nuevaContrasena;
+    _recuperacionPendiente = false;
+    notificar();
+  }
+
+  Future<List<UsuarioDemo>> usuariosDemo() async {
+    final lista = perfiles.values
+        .map((p) => UsuarioDemo(nombre: p.nombre, email: p.email, rol: p.rol))
+        .toList()
+      ..sort((a, b) {
+        if (a.esPersonal != b.esPersonal) return a.esPersonal ? -1 : 1;
+        return a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+      });
+    return lista;
+  }
+
   Future<void> cerrarSesion() async {
     usuarioActualId = null;
     notificar();

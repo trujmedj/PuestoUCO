@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:puesto_uco/core/ajustes.dart';
 import 'package:puesto_uco/core/errores.dart';
 import 'package:puesto_uco/domain/modelos.dart';
+import 'package:puesto_uco/features/puestos/reservar_puesto_sheet.dart';
 
 import 'helpers.dart';
 
@@ -177,6 +179,118 @@ void main() {
       expect(o.token, isEmpty);
       await b.marcarPerdido(o.id, true);
       expect(b.objetos[o.id]!.perdido, isTrue);
+    });
+  });
+
+  group('Reserva in situ atómica (ocuparPuestoAhora)', () {
+    test('ocupa el puesto directamente con check-in hecho', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      final r = await b.ocuparPuestoAhora('p1', const Duration(hours: 2));
+      expect(r.estado, EstadoReserva.ocupado);
+      expect(r.checkIn, isNotNull);
+      expect(b.reservas.length, 1);
+    });
+
+    test('si falla por red no deja ninguna reserva cancelada en el historial', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      await b.setEnRedUniversidad(false);
+      await expectLater(b.ocuparPuestoAhora('p1', const Duration(hours: 2)), throwsA(conCodigo('FUERA_RED')));
+      expect(b.reservas, isEmpty);
+    });
+  });
+
+  group('Horas de inicio disponibles y ampliación hasta cierre', () {
+    test('excluye las horas que ya están reservadas por otras personas', () {
+      final ajustes = Ajustes.normales(); // 08:30-21:30
+      final ahora = DateTime(2026, 12, 16, 13, 10);
+      final ocupados = [
+        Periodo(DateTime(2026, 12, 16, 14, 0), DateTime(2026, 12, 16, 16, 0)),
+      ];
+      final opciones = opcionesInicioDisponibles(ahora, ajustes, manana: false, ocupados: ocupados);
+      expect(opciones, contains(null)); // Ahora mismo (13:10) está libre (>= 15 min antes de 14:00)
+      expect(opciones, contains(DateTime(2026, 12, 16, 13, 30)));
+      expect(opciones, isNot(contains(DateTime(2026, 12, 16, 14, 0))));
+      expect(opciones, isNot(contains(DateTime(2026, 12, 16, 14, 30))));
+      expect(opciones, isNot(contains(DateTime(2026, 12, 16, 15, 0))));
+      expect(opciones, isNot(contains(DateTime(2026, 12, 16, 15, 30))));
+      expect(opciones, contains(DateTime(2026, 12, 16, 16, 0)));
+
+      // Si ahora cae dentro de la reserva ajena, tampoco se ofrece «Ahora mismo».
+      final enMedio = opcionesInicioDisponibles(
+        DateTime(2026, 12, 16, 14, 20),
+        ajustes,
+        manana: false,
+        ocupados: ocupados,
+      );
+      expect(enMedio, isNot(contains(null)));
+      expect(enMedio.first, DateTime(2026, 12, 16, 16, 0));
+    });
+
+    test('permite ampliar más de 4 horas hasta la hora de cierre', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      final r = await b.ocuparPuestoAhora('p1', const Duration(hours: 2)); // 10:00-12:00
+      // Ampliar 6 horas hasta las 18:00 (antes del cierre a las 21:30).
+      await b.ampliarReserva(r.id, const Duration(hours: 6));
+      expect(b.reservas[r.id]!.fin, DateTime(2026, 12, 14, 18, 0));
+    });
+
+    test('AppException.desdeCodigo ignora «Bad Request» genérico de PostgREST', () {
+      final e = AppException.desdeCodigo('DURACION', 'Bad Request');
+      expect(e.mensaje, AppException.duracion.mensaje);
+      final custom = AppException.desdeCodigo('CIERRE', 'No se puede ampliar más allá del cierre (21:30).');
+      expect(custom.mensaje, 'No se puede ampliar más allá del cierre (21:30).');
+    });
+  });
+
+  group('Administración de objetos personales', () {
+    test('permite modificar, cambiar/quitar etiqueta y eliminar si no está perdido', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      await b.registrarObjeto(nombre: 'Mochila verde', categoria: 'mochila', descripcion: 'Con llavero');
+      final o = b.objetos.values.last;
+
+      await b.modificarObjeto(o.id, nombre: 'Mochila gris', categoria: 'portatil', descripcion: 'Actualizada');
+      expect(b.objetos[o.id]!.nombre, 'Mochila gris');
+      expect(b.objetos[o.id]!.categoria, 'portatil');
+      expect(b.objetos[o.id]!.descripcion, 'Actualizada');
+
+      await b.vincularEtiquetaObjeto(o.id, 'toknuevo123');
+      expect(b.objetos[o.id]!.token, 'toknuevo123');
+
+      await b.vincularEtiquetaObjeto(o.id, null);
+      expect(b.objetos[o.id]!.token, isEmpty);
+
+      await b.eliminarObjeto(o.id);
+      expect(b.objetos.containsKey(o.id), isFalse);
+    });
+
+    test('bloquea modificar, cambiar etiqueta y eliminar mientras el objeto está perdido', () async {
+      final b = backendDePrueba(reloj);
+      b.usuarioActualId = 'u0';
+      await b.registrarObjeto(nombre: 'Botella azul', categoria: 'botella', token: 'tokbotella1');
+      final o = b.objetos.values.last;
+      await b.marcarPerdido(o.id, true);
+
+      await expectLater(
+        b.modificarObjeto(o.id, nombre: 'Otra', categoria: 'otro'),
+        throwsA(isA<AppException>().having((e) => e.codigo, 'codigo', 'OBJETO_PERDIDO')),
+      );
+      await expectLater(
+        b.vincularEtiquetaObjeto(o.id, null),
+        throwsA(isA<AppException>().having((e) => e.codigo, 'codigo', 'OBJETO_PERDIDO')),
+      );
+      await expectLater(
+        b.eliminarObjeto(o.id),
+        throwsA(isA<AppException>().having((e) => e.codigo, 'codigo', 'OBJETO_PERDIDO')),
+      );
+
+      // Al marcarlo como recuperado, vuelve a poderse eliminar.
+      await b.marcarPerdido(o.id, false);
+      await b.eliminarObjeto(o.id);
+      expect(b.objetos.containsKey(o.id), isFalse);
     });
   });
 }

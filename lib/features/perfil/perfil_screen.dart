@@ -16,7 +16,7 @@ class PerfilScreen extends ConsumerWidget {
     final perfil = ref.watch(sesionProvider).valueOrNull;
     final ajustes = ref.watch(ajustesActualesProvider);
     final strikes = ref.watch(strikesProvider).valueOrNull ?? const [];
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     final auth = ref.read(authRepositoryProvider);
     final ajustesRepo = ref.read(ajustesRepositoryProvider);
     if (perfil == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));

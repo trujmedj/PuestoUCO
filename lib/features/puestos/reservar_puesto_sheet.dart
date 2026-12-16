@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/ajustes.dart';
+import '../../core/errores.dart';
 import '../../core/formato.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
@@ -14,10 +15,73 @@ import '../../ui/widgets/comunes.dart';
 Future<void> mostrarReservarPuesto(BuildContext context, Recurso puesto, {bool ahora = false}) {
   return showModalBottomSheet<void>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => SelectorFranja(recurso: puesto, soloAhora: ahora),
   );
+}
+
+/// Horas de inicio posibles dentro del horario de la biblioteca (sin filtrar
+/// reservas de otras personas). `null` representa «Ahora mismo».
+List<DateTime?> opcionesInicioHorario(DateTime ahora, Ajustes ajustes, {required bool manana}) {
+  final dia = inicioDia(ahora).add(Duration(days: manana ? 1 : 0));
+  final abre = ajustes.apertura(dia);
+  final ultimo = ajustes.cierre(dia).subtract(const Duration(minutes: 15));
+  final opciones = <DateTime?>[];
+  if (!manana && !ahora.isBefore(abre) && !ahora.isAfter(ultimo)) opciones.add(null);
+  var t = abre;
+  if (!manana) {
+    final m = ahora.minute < 30 ? 30 : 60;
+    final siguiente = DateTime(ahora.year, ahora.month, ahora.day, ahora.hour).add(Duration(minutes: m));
+    if (siguiente.isAfter(t)) t = siguiente;
+  }
+  while (!t.isAfter(ultimo)) {
+    opciones.add(t);
+    t = t.add(const Duration(minutes: 30));
+  }
+  return opciones;
+}
+
+/// Horas de inicio libres (excluye las que caen dentro de una reserva ajena o
+/// dejan menos de 15 minutos antes de la siguiente reserva).
+List<DateTime?> opcionesInicioDisponibles(
+  DateTime ahora,
+  Ajustes ajustes, {
+  required bool manana,
+  required List<Periodo> ocupados,
+}) {
+  bool libre(DateTime t) {
+    final minimo = Periodo(t, t.add(const Duration(minutes: 15)));
+    return !ocupados.any((p) => p.solapa(minimo));
+  }
+
+  final dia = inicioDia(ahora).add(Duration(days: manana ? 1 : 0));
+  final abre = ajustes.apertura(dia);
+  final ultimo = ajustes.cierre(dia).subtract(const Duration(minutes: 15));
+
+  final base = opcionesInicioHorario(ahora, ajustes, manana: manana);
+  final tieneAhora = base.contains(null) && libre(ahora);
+  final horas = <DateTime>{
+    for (final o in base)
+      if (o != null && libre(o)) o,
+  };
+  // Si una reserva ajena termina en un cuarto de hora (:15 o :45), se ofrece
+  // también ese instante para no desperdiciar ese hueco.
+  for (final p in ocupados) {
+    final f = p.fin;
+    if (f.minute % 15 == 0 &&
+        f.second == 0 &&
+        mismoDia(f, dia) &&
+        !f.isBefore(abre) &&
+        !f.isAfter(ultimo) &&
+        (manana || f.isAfter(ahora)) &&
+        libre(f)) {
+      horas.add(f);
+    }
+  }
+  final ordenadas = horas.toList()..sort();
+  return [if (tieneAhora) null, ...ordenadas];
 }
 
 /// Selector de día, hora de inicio y duración. Para salas añade invitados.
@@ -36,20 +100,29 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
   DateTime? _inicio; // null = ahora
   Duration _duracion = const Duration(hours: 2);
   bool _enviando = false;
+  String? _error;
   final _invitado = TextEditingController();
   final List<String> _invitados = [];
   late Future<List<Periodo>> _ocupados;
   List<Periodo> _ocupadosLista = const [];
+  bool _cargandoOcupados = true;
 
   bool get _esSala => widget.recurso.tipo == TipoRecurso.sala;
 
   @override
   void initState() {
     super.initState();
-    _ocupados = ref.read(puestosRepositoryProvider).periodosOcupados(widget.recurso.id);
+    _ocupados = ref.read(puestosRepositoryProvider).periodosOcupados(widget.recurso.id, tipo: widget.recurso.tipo);
     _ocupados.then((l) {
-      if (mounted) setState(() => _ocupadosLista = l);
-    }, onError: (_) {});
+      if (mounted) {
+        setState(() {
+          _ocupadosLista = l;
+          _cargandoOcupados = false;
+        });
+      }
+    }, onError: (_) {
+      if (mounted) setState(() => _cargandoOcupados = false);
+    });
   }
 
   /// Reserva in situ: quien acaba de escanear la etiqueta del puesto está
@@ -60,30 +133,6 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
   void dispose() {
     _invitado.dispose();
     super.dispose();
-  }
-
-  /// Horas de inicio posibles dentro del horario de la biblioteca (null = ahora).
-  List<DateTime?> _opcionesInicio(DateTime ahora, Ajustes ajustes) {
-    final dia = inicioDia(ahora).add(Duration(days: _manana ? 1 : 0));
-    final abre = ajustes.apertura(dia);
-    final ultimo = ajustes.cierre(dia).subtract(const Duration(minutes: 15));
-    final opciones = <DateTime?>[];
-    if (!_manana && !ahora.isBefore(abre) && !ahora.isAfter(ultimo)) opciones.add(null);
-    var t = abre;
-    if (!_manana) {
-      final siguiente = _siguienteMediaHora(ahora);
-      if (siguiente.isAfter(t)) t = siguiente;
-    }
-    while (!t.isAfter(ultimo)) {
-      opciones.add(t);
-      t = t.add(const Duration(minutes: 30));
-    }
-    return opciones;
-  }
-
-  DateTime _siguienteMediaHora(DateTime t) {
-    final m = t.minute < 30 ? 30 : 60;
-    return DateTime(t.year, t.month, t.day, t.hour).add(Duration(minutes: m));
   }
 
   void _anadirInvitado() {
@@ -101,48 +150,55 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
 
   Future<void> _confirmar() async {
     final ahora = ref.read(relojProvider)();
+    final esAhora = _inicio == null;
     final inicio = _inicio ?? ahora;
-    setState(() => _enviando = true);
-    final ok = await ejecutar(context, () async {
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final router = GoRouter.of(context);
+    try {
+      DateTime finReal = inicio.add(_duracion);
       if (_esSala) {
         await ref.read(salasRepositoryProvider).reservarSala(widget.recurso.id, inicio, _duracion, _invitados);
       } else {
         final puestos = ref.read(puestosRepositoryProvider);
-        final reserva = await puestos.reservarPuesto(widget.recurso.id, inicio, _duracion);
         if (_insitu) {
-          try {
-            await puestos.hacerCheckIn(reserva.id);
-          } catch (_) {
-            // Si el check-in no se puede hacer (p. ej. fuera de la red de la UCO),
-            // no se deja una reserva colgando que acabaría en no-show.
-            try {
-              await puestos.liberar(reserva.id);
-            } catch (_) {}
-            rethrow;
-          }
+          final reserva = await puestos.ocuparPuestoAhora(widget.recurso.id, _duracion);
+          finReal = reserva.fin;
+        } else {
+          await puestos.reservarPuesto(widget.recurso.id, inicio, _duracion, ahora: esAhora);
         }
       }
-    },
-        exito: _esSala
-            ? 'Sala reservada. Invitaciones enviadas.'
-            : _insitu
-                ? 'Puesto ocupado hasta las ${hhmm(inicio.add(_duracion))}. ¡A estudiar!'
-                : 'Puesto reservado. Toca su etiqueta para hacer check-in.');
-    if (!mounted) return;
-    setState(() => _enviando = false);
-    if (ok) {
-      final router = GoRouter.of(context);
+      if (!mounted) return;
       Navigator.of(context).pop();
       if (!_esSala) router.go('/reservas');
+      final mensaje = _esSala
+          ? 'Sala reservada. Invitaciones enviadas.'
+          : _insitu
+              ? 'Puesto ocupado hasta las ${hhmm(finReal)}. ¡A estudiar!'
+              : 'Puesto reservado. Toca su etiqueta para hacer check-in.';
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(mensaje), backgroundColor: AppColors.azulTinta));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _error = mensajeDeError(e);
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final ajustes = ref.watch(ajustesActualesProvider);
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
-    final opciones = _opcionesInicio(ahora, ajustes);
-    final cerrado = opciones.isEmpty || (widget.soloAhora && !opciones.contains(null));
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
+    final opcionesHorario = opcionesInicioHorario(ahora, ajustes, manana: _manana);
+    final opciones = opcionesInicioDisponibles(ahora, ajustes, manana: _manana, ocupados: _ocupadosLista);
+    final cerradoPorHorario = opcionesHorario.isEmpty || (widget.soloAhora && !opcionesHorario.contains(null));
+    final sinFranjasLibres = !cerradoPorHorario && (opciones.isEmpty || (widget.soloAhora && !opciones.contains(null)));
     if (!opciones.contains(_inicio)) _inicio = opciones.isEmpty ? null : opciones.first;
     // La reserva no puede pasar de la hora de cierre de la biblioteca.
     final inicio = _inicio ?? ahora;
@@ -159,75 +215,88 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
     }
     final hastaSiguiente = siguienteReserva?.difference(inicio).inMinutes;
     if (hastaSiguiente != null && hastaSiguiente < maxMin) maxMin = (hastaSiguiente ~/ 15) * 15;
-    final sinHueco = _insitu && hastaSiguiente != null && hastaSiguiente < 15;
+    final sinHueco = _insitu && (sinFranjasLibres || (hastaSiguiente != null && hastaSiguiente < 15));
+    final bloqueado = cerradoPorHorario || sinFranjasLibres || sinHueco;
     if (maxMin < 15) maxMin = 15;
     if (_duracion.inMinutes > maxMin) _duracion = Duration(minutes: maxMin);
     if (_duracion.inMinutes < 15) _duracion = const Duration(minutes: 15);
     final r = widget.recurso;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(_insitu ? 'Ocupar ${r.nombre}' : 'Reservar ${r.nombre}',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            Text(
-              _esSala
-                  ? 'Capacidad ${r.capacidad} · quórum ${ajustes.quorumSala} en ${ajustes.ventanaQuorum.inMinutes} min'
-                  : '${textoCaracteristicas(r.caracteristicas)}${r.caracteristicas.isEmpty ? '' : ' · '}${r.ubicacion}',
-              style: const TextStyle(color: AppColors.grisPizarra),
-            ),
-            const SizedBox(height: 16),
-            if (!widget.soloAhora) ...[
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Hoy')),
-                  ButtonSegment(value: true, label: Text('Mañana')),
-                ],
-                selected: {_manana},
-                showSelectedIcon: false,
-                onSelectionChanged: (s) => setState(() {
-                  _manana = s.first;
-                  _inicio = null;
-                }),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 20),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_insitu ? 'Ocupar ${r.nombre}' : 'Reservar ${r.nombre}',
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(
+                _esSala
+                    ? 'Capacidad ${r.capacidad} · quórum ${ajustes.quorumSala} en ${ajustes.ventanaQuorum.inMinutes} min'
+                    : '${textoCaracteristicas(r.caracteristicas)}${r.caracteristicas.isEmpty ? '' : ' · '}${r.ubicacion}',
+                style: const TextStyle(color: AppColors.grisPizarra),
               ),
-              const SizedBox(height: 12),
-              InputDecorator(
-                decoration: const InputDecoration(labelText: 'Hora de inicio', prefixIcon: Icon(Icons.schedule)),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<DateTime?>(
-                    value: _inicio,
-                    isExpanded: true,
-                    isDense: true,
-                    items: [
-                      for (final o in opciones)
-                        DropdownMenuItem<DateTime?>(value: o, child: Text(o == null ? 'Ahora mismo' : hhmm(o))),
-                    ],
-                    onChanged: (v) => setState(() => _inicio = v),
+              const SizedBox(height: 16),
+              if (!widget.soloAhora) ...[
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('Hoy')),
+                    ButtonSegment(value: true, label: Text('Mañana')),
+                  ],
+                  selected: {_manana},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => setState(() {
+                    _manana = s.first;
+                    _inicio = null;
+                    _error = null;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Hora de inicio', prefixIcon: Icon(Icons.schedule)),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<DateTime?>(
+                      value: opciones.contains(_inicio) ? _inicio : null,
+                      hint: Text(_cargandoOcupados ? 'Comprobando disponibilidad…' : 'Sin horas disponibles'),
+                      isExpanded: true,
+                      isDense: true,
+                      items: [
+                        for (final o in opciones)
+                          DropdownMenuItem<DateTime?>(value: o, child: Text(o == null ? 'Ahora mismo' : hhmm(o))),
+                      ],
+                      onChanged: opciones.isEmpty ? null : (v) => setState(() => _inicio = v),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-            ],
-            if (sinHueco)
-              const CajaInfo(
-                texto: 'Este puesto tiene otra reserva que empieza ahora mismo. Busca otro libre en el mapa.',
-                icono: Icons.event_busy,
-                color: AppColors.ambarAviso,
-              )
-            else if (cerrado)
-              CajaInfo(
-                texto: _manana
-                    ? 'La biblioteca no tiene horario disponible mañana.'
-                    : 'La biblioteca está cerrada ahora (horario ${hhmmDeMinutos(ajustes.aperturaMin)}–'
-                        '${hhmmDeMinutos(ajustes.cierreMin)}). Puedes reservar para mañana.',
-                icono: Icons.lock_clock,
-                color: AppColors.ambarAviso,
-              )
-            else ...[
+                const SizedBox(height: 12),
+              ],
+              if (sinHueco)
+                const CajaInfo(
+                  texto: 'Este puesto tiene otra reserva activa o a punto de empezar. Busca otro libre en el mapa.',
+                  icono: Icons.event_busy,
+                  color: AppColors.ambarAviso,
+                )
+              else if (cerradoPorHorario)
+                CajaInfo(
+                  texto: _manana
+                      ? 'La biblioteca no tiene horario disponible mañana.'
+                      : 'La biblioteca está cerrada ahora (horario ${hhmmDeMinutos(ajustes.aperturaMin)}–'
+                          '${hhmmDeMinutos(ajustes.cierreMin)}). Puedes reservar para mañana.',
+                  icono: Icons.lock_clock,
+                  color: AppColors.ambarAviso,
+                )
+              else if (sinFranjasLibres)
+                CajaInfo(
+                  texto: _manana
+                      ? 'No quedan franjas libres mañana para este recurso.'
+                      : 'Todas las horas restantes de hoy están reservadas. Puedes probar mañana o elegir otro.',
+                  icono: Icons.event_busy,
+                  color: AppColors.ambarAviso,
+                )
+              else ...[
               Text('Duración: ${duracionTexto(_duracion)}', style: const TextStyle(fontWeight: FontWeight.w600)),
               if (maxMin > 15)
                 Slider(
@@ -303,8 +372,12 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
                     'Si no, se libera y suma un strike.',
               ),
             const SizedBox(height: 16),
+            if (_error != null) ...[
+              CajaInfo(texto: _error!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
+              const SizedBox(height: 12),
+            ],
             FilledButton(
-              onPressed: _enviando || cerrado || sinHueco ? null : _confirmar,
+              onPressed: _enviando || _cargandoOcupados || bloqueado ? null : _confirmar,
               child: Text(_enviando
                   ? 'Reservando…'
                   : _insitu
@@ -313,6 +386,7 @@ class _SelectorFranjaState extends ConsumerState<SelectorFranja> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

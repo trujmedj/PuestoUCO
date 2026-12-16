@@ -56,7 +56,7 @@ class _TarjetaPomodoro extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = ref.watch(pomodoroProvider);
     final ctrl = ref.read(pomodoroProvider.notifier);
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = p.activo ? (ref.watch(ticProvider).valueOrNull ?? DateTime.now()) : ref.read(relojProvider)();
     final descanso = p.fase == FasePomodoro.descanso;
     final color = descanso ? AppColors.azulTinta : AppColors.verdeCampus;
 

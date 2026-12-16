@@ -20,7 +20,7 @@ Future<Duration?> elegirAmpliacion(
     return null;
   }
   final opciones = minutos.where((m) => m <= restante).toList();
-  final hastaCierre = (restante ~/ 15) * 15;
+  final hastaCierre = restante;
   final anadirCierre = opciones.isEmpty || hastaCierre > opciones.last;
 
   return showDialog<Duration>(
@@ -40,7 +40,7 @@ Future<Duration?> elegirAmpliacion(
         if (anadirCierre)
           SimpleDialogOption(
             onPressed: () => Navigator.pop(c, Duration(minutes: hastaCierre)),
-            child: Text('Hasta el cierre (${hhmm(reserva.fin.add(Duration(minutes: hastaCierre)))})'),
+            child: Text('Hasta el cierre (${hhmm(cierre)})'),
           ),
       ],
     ),

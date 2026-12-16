@@ -160,6 +160,7 @@ class _MapaScreenState extends ConsumerState<MapaScreen> {
   void _detalle(BuildContext context, PuestoVista p, bool esPersonal) {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (c) => _DetallePuesto(puesto: p, esPersonal: esPersonal, contextoPadre: context),
     );

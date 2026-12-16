@@ -5,6 +5,7 @@ import '../../core/config.dart';
 import '../../core/errores.dart';
 import '../../core/theme.dart';
 import '../../data/fake/fake_backend.dart' show contrasenaDemo;
+import '../../domain/modelos.dart';
 import '../../providers.dart';
 import '../../ui/widgets/comunes.dart';
 
@@ -20,6 +21,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _registro = false;
   bool _cargando = false;
   bool _privacidad = false;
+  bool _demosAbierto = false;
+  String? _demoCargandoEmail;
   String? _error;
   bool _pendienteVerificar = false;
   final _formulario = GlobalKey<FormState>();
@@ -52,6 +55,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (_registro) {
         await auth.registrar(_nombre.text, _correo.text, _contrasena.text);
         if (!mounted) return;
+        if (auth.usuarioActual != null) return; // Sesión iniciada directamente si la confirmación está desactivada.
         setState(() {
           _registro = false;
           _pendienteVerificar = true;
@@ -93,10 +97,126 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             : 'Cuenta verificada (simulado). Ya puedes iniciar sesión.');
   }
 
-  void _rellenar(String correo) {
-    _correo.text = correo;
-    _contrasena.text = contrasenaDemo;
-    setState(() => _registro = false);
+  Future<void> _recuperarContrasena() async {
+    final controlador = TextEditingController(text: _correo.text.trim());
+    final formKey = GlobalKey<FormState>();
+    var enviando = false;
+    String? errorDialogo;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (c) => StatefulBuilder(
+          builder: (c, setStateDialogo) => AlertDialog(
+            title: const Text('Recuperar contraseña'),
+            content: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Escribe tu correo institucional y te enviaremos un enlace para elegir una contraseña nueva.',
+                    style: TextStyle(fontSize: 13.5),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: controlador,
+                    keyboardType: TextInputType.emailAddress,
+                    autocorrect: false,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.mail_outline),
+                      hintText: 'nombre.apellido@uco.es',
+                    ),
+                    validator: (v) {
+                      if (v == null || v.trim().isEmpty) return 'Escribe tu correo';
+                      if (!AppConfig.esCorreoInstitucional(v)) {
+                        return 'Solo se admite el correo @${AppConfig.dominioInstitucional}';
+                      }
+                      return null;
+                    },
+                  ),
+                  if (errorDialogo != null) ...[
+                    const SizedBox(height: 10),
+                    CajaInfo(texto: errorDialogo!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: enviando ? null : () => Navigator.pop(c),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: enviando
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setStateDialogo(() {
+                          enviando = true;
+                          errorDialogo = null;
+                        });
+                        try {
+                          await ref.read(authRepositoryProvider).recuperarContrasena(controlador.text);
+                          if (!c.mounted) return;
+                          Navigator.pop(c);
+                          if (mounted) {
+                            mostrarMensaje(
+                              context,
+                              'Si existe una cuenta con ese correo, recibirás un enlace para restablecer la contraseña.',
+                            );
+                          }
+                        } catch (e) {
+                          if (!c.mounted) return;
+                          setStateDialogo(() {
+                            enviando = false;
+                            errorDialogo = mensajeDeError(e);
+                          });
+                        }
+                      },
+                child: Text(enviando ? 'Enviando…' : 'Enviar enlace'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      controlador.dispose();
+    }
+  }
+
+  Future<void> _entrarDemo(UsuarioDemo usuario) async {
+    if (_cargando || _demoCargandoEmail != null) return;
+    setState(() {
+      _registro = false;
+      _error = null;
+      _pendienteVerificar = false;
+      _demoCargandoEmail = usuario.email;
+      _correo.text = usuario.email;
+      _contrasena.text = contrasenaDemo;
+    });
+    try {
+      await ref.read(authRepositoryProvider).iniciarSesion(usuario.email, contrasenaDemo);
+      // El router redirige solo al detectar la sesión.
+    } on AppException catch (e) {
+      if (!mounted) return;
+      if (e.codigo == AppException.credenciales.codigo) {
+        _contrasena.clear();
+        setState(() {
+          _error = 'La cuenta ${usuario.email} tiene una contraseña personalizada. Introdúcela arriba para entrar.';
+        });
+      } else {
+        setState(() {
+          _error = e.mensaje;
+          _pendienteVerificar = e.codigo == AppException.noVerificada.codigo;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = mensajeDeError(e));
+    } finally {
+      if (mounted) setState(() => _demoCargandoEmail = null);
+    }
   }
 
   @override
@@ -114,7 +234,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 12),
-                    const Center(child: LogoPuesto()),
+                    const Center(child: LogoPuesto(tamano: 84)),
                     const SizedBox(height: 10),
                     const Center(
                       child: Text.rich(
@@ -197,8 +317,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
-                          onPressed: () => mostrarMensaje(
-                              context, 'Recuperación de contraseña disponible cuando se conecte Supabase Auth.'),
+                          onPressed: _cargando ? null : _recuperarContrasena,
                           child: const Text('¿Olvidaste la contraseña?'),
                         ),
                       ),
@@ -232,23 +351,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: _registro ? AppColors.ambarAviso : AppColors.azulTinta,
                     ),
                     const SizedBox(height: 20),
-                    const Text('Cuentas de demostración', style: TextStyle(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        ActionChip(
-                          avatar: const Icon(Icons.school_outlined, size: 18),
-                          label: const Text('Estudiante (Carlos)'),
-                          onPressed: () => _rellenar('i22mohic@uco.es'),
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.badge_outlined, size: 18),
-                          label: const Text('Personal de biblioteca'),
-                          onPressed: () => _rellenar('biblioteca@uco.es'),
-                        ),
-                      ],
+                    _DesplegableDemos(
+                      abierto: _demosAbierto,
+                      cargandoEmail: _demoCargandoEmail,
+                      deshabilitado: _cargando,
+                      onAlternar: () {
+                        setState(() => _demosAbierto = !_demosAbierto);
+                        if (_demosAbierto) ref.invalidate(usuariosDemoProvider);
+                      },
+                      onElegir: _entrarDemo,
                     ),
                     const SizedBox(height: 24),
                     const Text('Universidad de Córdoba · Biblioteca Rabanales',
@@ -259,6 +370,161 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Botón con desplegable para demos: lista cada usuario registrado en la base
+/// de datos e inicia sesión automáticamente al pulsarlo.
+class _DesplegableDemos extends ConsumerWidget {
+  const _DesplegableDemos({
+    required this.abierto,
+    required this.cargandoEmail,
+    required this.deshabilitado,
+    required this.onAlternar,
+    required this.onElegir,
+  });
+
+  final bool abierto;
+  final String? cargandoEmail;
+  final bool deshabilitado;
+  final VoidCallback onAlternar;
+  final ValueChanged<UsuarioDemo> onElegir;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          onPressed: deshabilitado ? null : onAlternar,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.science_outlined, size: 20),
+              const SizedBox(width: 8),
+              const Flexible(
+                child: Text('Acceso rápido para demos', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              const SizedBox(width: 6),
+              Icon(abierto ? Icons.expand_less : Icons.expand_more, size: 20),
+            ],
+          ),
+        ),
+        if (abierto) ...[
+          const SizedBox(height: 10),
+          _ListaUsuariosDemo(
+            cargandoEmail: cargandoEmail,
+            deshabilitado: deshabilitado || cargandoEmail != null,
+            onElegir: onElegir,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ListaUsuariosDemo extends ConsumerWidget {
+  const _ListaUsuariosDemo({
+    required this.cargandoEmail,
+    required this.deshabilitado,
+    required this.onElegir,
+  });
+
+  final String? cargandoEmail;
+  final bool deshabilitado;
+  final ValueChanged<UsuarioDemo> onElegir;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usuarios = ref.watch(usuariosDemoProvider);
+    return Tarjeta(
+      padding: const EdgeInsets.all(12),
+      child: usuarios.when(
+        loading: () => const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        error: (e, _) => Column(
+          children: [
+            Text(mensajeDeError(e), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => ref.invalidate(usuariosDemoProvider),
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+        data: (lista) {
+          if (lista.isEmpty) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('No hay usuarios registrados en la base de datos.', textAlign: TextAlign.center),
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Pulsa un usuario para iniciar sesión automáticamente:',
+                style: TextStyle(fontSize: 12.5, color: AppColors.grisPizarra),
+              ),
+              const SizedBox(height: 8),
+              for (final u in lista) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      minimumSize: const Size(double.infinity, 48),
+                    ),
+                    onPressed: deshabilitado ? null : () => onElegir(u),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 17,
+                          backgroundColor: (u.esPersonal ? AppColors.azulTinta : AppColors.verdeCampus).withAlpha(28),
+                          child: Icon(
+                            u.esPersonal ? Icons.badge_outlined : Icons.school_outlined,
+                            size: 18,
+                            color: u.esPersonal ? AppColors.azulTinta : AppColors.verdeCampus,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                u.nombre,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.azulTinta),
+                              ),
+                              Text(
+                                '${u.email} · ${u.esPersonal ? 'Personal' : 'Estudiante'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (cargandoEmail == u.email)
+                          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        else
+                          const Icon(Icons.login, size: 18, color: AppColors.verdeCampus),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

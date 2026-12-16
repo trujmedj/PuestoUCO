@@ -136,7 +136,7 @@ class _EtiquetaScreenState extends ConsumerState<EtiquetaScreen> {
   @override
   Widget build(BuildContext context) {
     final ajustes = ref.watch(ajustesActualesProvider);
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     return FutureBuilder<ContextoEtiqueta>(
       future: _contexto,
       builder: (context, snap) {

@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/errores.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
 import '../../providers.dart';
+import 'comunes.dart';
 
 /// Barra de navegación inferior con el botón central «Escanear» siempre
 /// visible (apartado 1.2.2). El personal ve «Gestión» en lugar de «Mis reservas».
@@ -113,6 +115,7 @@ class _OyenteAvisos extends ConsumerStatefulWidget {
 class _OyenteAvisosState extends ConsumerState<_OyenteAvisos> {
   final Set<String> _vistos = {};
   bool _iniciado = false;
+  bool _dialogoRecuperacionAbierto = false;
 
   @override
   void initState() {
@@ -122,10 +125,103 @@ class _OyenteAvisosState extends ConsumerState<_OyenteAvisos> {
       _vistos.addAll(actuales.map((a) => a.id));
       _iniciado = true;
     }
+    if (ref.read(authRepositoryProvider).recuperacionPendiente) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _mostrarNuevaContrasena());
+    }
+  }
+
+  Future<void> _mostrarNuevaContrasena() async {
+    if (_dialogoRecuperacionAbierto || !mounted) return;
+    _dialogoRecuperacionAbierto = true;
+    final p1 = TextEditingController();
+    final p2 = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    var guardando = false;
+    String? error;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => StatefulBuilder(
+          builder: (c, setState) => AlertDialog(
+            title: const Text('Nueva contraseña'),
+            content: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Elige tu nueva contraseña para PuestoUCO (mínimo 8 caracteres).'),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: p1,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Nueva contraseña'),
+                    validator: (v) => (v == null || v.length < 8) ? 'Mínimo 8 caracteres' : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextFormField(
+                    controller: p2,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Repetir contraseña'),
+                    validator: (v) => v != p1.text ? 'Las contraseñas no coinciden' : null,
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    CajaInfo(texto: error!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: guardando
+                    ? null
+                    : () {
+                        ref.read(authRepositoryProvider).limpiarRecuperacionPendiente();
+                        Navigator.pop(c);
+                      },
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: guardando
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setState(() {
+                          guardando = true;
+                          error = null;
+                        });
+                        try {
+                          await ref.read(authRepositoryProvider).actualizarContrasena(p1.text);
+                          if (!c.mounted) return;
+                          Navigator.pop(c);
+                          if (mounted) mostrarMensaje(context, 'Contraseña actualizada correctamente.');
+                        } catch (e) {
+                          if (!c.mounted) return;
+                          setState(() {
+                            guardando = false;
+                            error = mensajeDeError(e);
+                          });
+                        }
+                      },
+                child: Text(guardando ? 'Guardando…' : 'Guardar'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      p1.dispose();
+      p2.dispose();
+      _dialogoRecuperacionAbierto = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<bool>>(recuperacionPendienteProvider, (_, siguiente) {
+      if (siguiente.valueOrNull == true) _mostrarNuevaContrasena();
+    });
     ref.listen<AsyncValue<List<Aviso>>>(avisosProvider, (anterior, siguiente) {
       final lista = siguiente.valueOrNull;
       if (lista == null) return;

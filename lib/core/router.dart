@@ -49,6 +49,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         var resto = camino.substring(AppConfig.prefijoPages.length);
         if (resto.endsWith('/')) resto = resto.substring(0, resto.length - 1);
         if (resto.startsWith('/r')) return state.uri.replace(path: '/r').toString();
+        if (resto.startsWith('/auth')) return auth.usuarioActual == null ? '/login' : '/inicio';
         return '/inicio/salas'; // invitaciones (/inv) y cualquier otra página
       }
       final perfil = auth.usuarioActual;

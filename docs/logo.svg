@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 290" width="300" height="290" role="img" aria-label="PuestoUCO">
+  <circle cx="105" cy="145" r="100" fill="#1B7F5A"/>
+  <line x1="80" y1="103" x2="80" y2="185" stroke="#FFFFFF" stroke-opacity="1" stroke-width="11.5" stroke-linecap="round"/>
+  <line x1="80" y1="154" x2="133" y2="154" stroke="#FFFFFF" stroke-opacity="1" stroke-width="11.5" stroke-linecap="round"/>
+  <line x1="125" y1="154" x2="125" y2="185" stroke="#FFFFFF" stroke-opacity="1" stroke-width="11.5" stroke-linecap="round"/>
+  <path d="M 191.14 55.80 A 124 124 0 0 1 191.14 234.20" fill="none" stroke="#1F3A5F" stroke-opacity="1" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 210.03 32.37 A 154 154 0 0 1 210.03 257.63" fill="none" stroke="#62758F" stroke-opacity="1" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 228.12 8.26 A 184 184 0 0 1 228.12 281.74" fill="none" stroke="#A1ACBC" stroke-opacity="1" stroke-width="11" stroke-linecap="round"/>
+</svg>

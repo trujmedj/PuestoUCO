@@ -75,6 +75,8 @@ class MisObjetosScreen extends ConsumerWidget {
                                     texto: 'Perdido', color: AppColors.rojoOcupado, icono: Icons.warning_amber_rounded)
                                 : const ChipEstado(
                                     texto: 'En mi poder', color: AppColors.verdeCampus, icono: Icons.check_circle_outline),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.more_vert, size: 20, color: AppColors.grisPizarra),
                           ],
                         ),
                       ),
@@ -144,49 +146,196 @@ class MisObjetosScreen extends ConsumerWidget {
     final repo = ref.read(objetosRepositoryProvider);
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(o.nombre, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
-              subtitle: Text(o.descripcion.isEmpty ? (categoriasObjeto[o.categoria] ?? '') : o.descripcion),
-            ),
-            if (!o.perdido)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                leading: const Icon(Icons.warning_amber_rounded, color: AppColors.rojoOcupado),
-                title: const Text('Lo he perdido'),
-                subtitle: const Text('Activa la ficha pública y busca coincidencias'),
-                onTap: () {
-                  Navigator.pop(c);
-                  ejecutar(context, () => repo.marcarPerdido(o.id, true),
-                      exito: 'Marcado como perdido. Te avisaremos si alguien lo encuentra.');
-                },
-              )
-            else
-              ListTile(
-                leading: const Icon(Icons.check_circle_outline, color: AppColors.verdeCampus),
-                title: const Text('Ya lo he recuperado'),
-                onTap: () {
-                  Navigator.pop(c);
-                  ejecutar(context, () => repo.marcarPerdido(o.id, false), exito: 'Ficha pública desactivada.');
-                },
+                title: Text(o.nombre, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                subtitle: Text(o.descripcion.isEmpty ? (categoriasObjeto[o.categoria] ?? '') : o.descripcion),
               ),
-            if (o.token.isNotEmpty)
-              ListTile(
-              leading: const Icon(Icons.public),
-              title: const Text('Ver ficha pública'),
-              subtitle: const Text('Lo que ve quien escanea la pegatina'),
-              onTap: () {
-                final router = GoRouter.of(context);
-                Navigator.pop(c);
-                router.push('/ficha?t=${o.token}');
-              },
+              if (!o.perdido) ...[
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined, color: AppColors.azulTinta),
+                  title: const Text('Modificar objeto'),
+                  subtitle: const Text('Cambia el nombre, la categoría o la descripción'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    _editarObjeto(context, ref, o);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.contactless_outlined, color: AppColors.verdeCampus),
+                  title: Text(o.token.isEmpty ? 'Vincular pegatina NFC' : 'Cambiar pegatina NFC'),
+                  subtitle: Text(o.token.isEmpty
+                      ? 'Graba una pegatina NFC para este objeto'
+                      : 'Graba una nueva pegatina; la anterior dejará de funcionar'),
+                  onTap: () async {
+                    Navigator.pop(c);
+                    final nuevoToken = repo.nuevoTokenObjeto();
+                    final grabada = await grabarEtiqueta(context, ref, AppConfig.urlEtiqueta(nuevoToken));
+                    if (!grabada || !context.mounted) return;
+                    await ejecutar(
+                      context,
+                      () => repo.vincularEtiquetaObjeto(o.id, nuevoToken),
+                      exito: o.token.isEmpty ? 'Pegatina NFC vinculada.' : 'Pegatina NFC actualizada.',
+                    );
+                  },
+                ),
+                if (o.token.isNotEmpty)
+                  ListTile(
+                    leading: const Icon(Icons.link_off_outlined, color: AppColors.grisPizarra),
+                    title: const Text('Quitar pegatina NFC'),
+                    subtitle: const Text('Desvincula la pegatina actual del objeto'),
+                    onTap: () async {
+                      Navigator.pop(c);
+                      final si = await confirmar(
+                        context,
+                        titulo: '¿Quitar la pegatina de ${o.nombre}?',
+                        texto: 'La pegatina actual dejará de funcionar, pero el objeto seguirá registrado.',
+                        si: 'Quitar pegatina',
+                      );
+                      if (si && context.mounted) {
+                        await ejecutar(
+                          context,
+                          () => repo.vincularEtiquetaObjeto(o.id, null),
+                          exito: 'Pegatina NFC desvinculada.',
+                        );
+                      }
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.warning_amber_rounded, color: AppColors.rojoOcupado),
+                  title: const Text('Lo he perdido'),
+                  subtitle: const Text('Activa la ficha pública y busca coincidencias'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    ejecutar(context, () => repo.marcarPerdido(o.id, true),
+                        exito: 'Marcado como perdido. Te avisaremos si alguien lo encuentra.');
+                  },
+                ),
+              ] else
+                ListTile(
+                  leading: const Icon(Icons.check_circle_outline, color: AppColors.verdeCampus),
+                  title: const Text('Ya lo he recuperado'),
+                  onTap: () {
+                    Navigator.pop(c);
+                    ejecutar(context, () => repo.marcarPerdido(o.id, false), exito: 'Ficha pública desactivada.');
+                  },
+                ),
+              if (o.token.isNotEmpty)
+                ListTile(
+                  leading: const Icon(Icons.public),
+                  title: const Text('Ver ficha pública'),
+                  subtitle: const Text('Lo que ve quien escanea la pegatina'),
+                  onTap: () {
+                    final router = GoRouter.of(context);
+                    Navigator.pop(c);
+                    router.push('/ficha?t=${o.token}');
+                  },
+                ),
+              if (!o.perdido) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline, color: AppColors.rojoOcupado),
+                  title: const Text('Eliminar objeto', style: TextStyle(color: AppColors.rojoOcupado)),
+                  subtitle: Text(o.token.isEmpty
+                      ? 'Borra este objeto de tu lista'
+                      : 'Borra el objeto y desvincula su pegatina NFC'),
+                  onTap: () async {
+                    Navigator.pop(c);
+                    final si = await confirmar(
+                      context,
+                      titulo: '¿Eliminar «${o.nombre}»?',
+                      texto: o.token.isEmpty
+                          ? 'El objeto se eliminará de tu lista.'
+                          : 'El objeto se eliminará y su pegatina NFC dejará de estar vinculada.',
+                      si: 'Eliminar',
+                      peligroso: true,
+                    );
+                    if (si && context.mounted) {
+                      await ejecutar(
+                        context,
+                        () => repo.eliminarObjeto(o.id),
+                        exito: 'Objeto eliminado.',
+                      );
+                    }
+                  },
+                ),
+              ] else
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: CajaInfo(
+                    texto: 'Este objeto está marcado como perdido. Márcalo como recuperado para poder modificarlo o eliminarlo.',
+                    icono: Icons.info_outline,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editarObjeto(BuildContext context, WidgetRef ref, ObjetoPersonal o) async {
+    final nombre = TextEditingController(text: o.nombre);
+    final descripcion = TextEditingController(text: o.descripcion);
+    var categoria = categoriasObjeto.containsKey(o.categoria) ? o.categoria : 'otro';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, setState) => AlertDialog(
+          title: const Text('Modificar objeto'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nombre, decoration: const InputDecoration(labelText: 'Nombre')),
+                const SizedBox(height: 10),
+                TextField(controller: descripcion, decoration: const InputDecoration(labelText: 'Descripción (opcional)')),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final e in categoriasObjeto.entries)
+                      ChoiceChip(
+                        avatar: Icon(iconoCategoria(e.key), size: 16),
+                        label: Text(e.value),
+                        selected: categoria == e.key,
+                        onSelected: (_) => setState(() => categoria = e.key),
+                      ),
+                  ],
+                ),
+              ],
             ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Guardar')),
           ],
         ),
       ),
+    );
+    final textoNombre = nombre.text;
+    final textoDescripcion = descripcion.text;
+    if (ok != true || !context.mounted) return;
+    if (textoNombre.trim().isEmpty) {
+      mostrarMensaje(context, 'Indica un nombre para el objeto.', error: true);
+      return;
+    }
+    await ejecutar(
+      context,
+      () => ref.read(objetosRepositoryProvider).modificarObjeto(
+            o.id,
+            nombre: textoNombre,
+            categoria: categoria,
+            descripcion: textoDescripcion,
+          ),
+      exito: 'Objeto actualizado.',
     );
   }
 }

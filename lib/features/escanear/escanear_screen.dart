@@ -89,6 +89,7 @@ class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTick
     final etiquetas = ref.read(etiquetasRepositoryProvider).etiquetasDemo();
     final elegida = await showModalBottomSheet<String>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (c) => SafeArea(
         child: ListView(

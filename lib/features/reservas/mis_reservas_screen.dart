@@ -290,7 +290,10 @@ class _MisPrestamos extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lista = ref.watch(misPrestamosProvider).valueOrNull ?? const [];
     if (lista.isEmpty) return const SizedBox.shrink();
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final hayActivo = lista.any((p) => p.prestamo.estado == EstadoPrestamo.activo);
+    final ahora = hayActivo
+        ? (ref.watch(ticProvider).valueOrNull ?? DateTime.now())
+        : (ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -346,7 +349,7 @@ class _Historial extends ConsumerWidget {
     final historial = ref.watch(historialProvider);
     final strikes = ref.watch(strikesProvider).valueOrNull ?? const [];
     final perfil = ref.watch(sesionProvider).valueOrNull;
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -392,7 +395,7 @@ class _Historial extends ConsumerWidget {
                         r.tipo == TipoRecurso.sala ? Icons.groups_outlined : Icons.chair_alt_outlined,
                         color: r.motivo == MotivoLiberacion.noShow ? AppColors.rojoOcupado : AppColors.azulTinta,
                       ),
-                      title: Text(ref.watch(recursoProvider(r.recursoId)).valueOrNull?.nombre ?? ''),
+                      title: Text(r.recursoNombre ?? ref.watch(recursoProvider(r.recursoId)).valueOrNull?.nombre ?? ''),
                       subtitle: Text('${fechaCorta(r.inicio)} · ${hhmm(r.inicio)}–${hhmm(r.finReal ?? r.fin)}'),
                       trailing: Text(textoMotivo(r.motivo, r.estado),
                           style: TextStyle(

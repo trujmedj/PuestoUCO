@@ -215,6 +215,7 @@ class Reserva {
     this.motivo,
     this.quorum = 0,
     this.finReal,
+    this.recursoNombre,
   });
 
   final String id;
@@ -234,6 +235,9 @@ class Reserva {
   final int quorum;
   final DateTime? finReal;
 
+  /// Nombre del recurso si vino embebido en la consulta (evita consultas N+1).
+  final String? recursoNombre;
+
   DateTime get inicio => periodo.inicio;
   DateTime get fin => periodo.fin;
 
@@ -246,6 +250,7 @@ class Reserva {
     bool? pausaPomodoro,
     Object? motivo = _sin,
     Object? finReal = _sin,
+    Object? recursoNombre = _sin,
   }) =>
       Reserva(
         id: id,
@@ -263,6 +268,8 @@ class Reserva {
         motivo: identical(motivo, _sin) ? this.motivo : motivo as MotivoLiberacion?,
         quorum: quorum,
         finReal: identical(finReal, _sin) ? this.finReal : finReal as DateTime?,
+        recursoNombre:
+            identical(recursoNombre, _sin) ? this.recursoNombre : recursoNombre as String?,
       );
 }
 
@@ -435,13 +442,20 @@ class ObjetoPersonal {
   final String descripcion;
   final bool perdido;
 
-  ObjetoPersonal copyWith({bool? perdido}) => ObjetoPersonal(
+  ObjetoPersonal copyWith({
+    String? nombre,
+    String? categoria,
+    String? token,
+    String? descripcion,
+    bool? perdido,
+  }) =>
+      ObjetoPersonal(
         id: id,
         duenoId: duenoId,
-        nombre: nombre,
-        categoria: categoria,
-        token: token,
-        descripcion: descripcion,
+        nombre: nombre ?? this.nombre,
+        categoria: categoria ?? this.categoria,
+        token: token ?? this.token,
+        descripcion: descripcion ?? this.descripcion,
         perdido: perdido ?? this.perdido,
       );
 }
@@ -768,4 +782,15 @@ class EtiquetaDemo {
 
   /// Lo que se leería de la etiqueta (normalmente la URL).
   final String contenido;
+}
+
+/// Usuario registrado en la base de datos mostrado en el desplegable de demos.
+class UsuarioDemo {
+  const UsuarioDemo({required this.nombre, required this.email, required this.rol});
+
+  final String nombre;
+  final String email;
+  final Rol rol;
+
+  bool get esPersonal => rol == Rol.personal;
 }

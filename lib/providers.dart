@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ajustes.dart';
@@ -42,11 +44,49 @@ final notificacionesProvider = Provider<NotificacionesService>((ref) => Notifica
 /// el cliente solo pinta la cuenta atrás.
 final relojProvider = Provider<DateTime Function()>((ref) => ref.watch(backendProvider).reloj);
 
-/// Tic cada segundo para las cuentas atrás.
-final ticProvider = StreamProvider<DateTime>((ref) async* {
+Stream<DateTime> _relojPeriodico(DateTime Function() reloj, Duration periodo, {bool alinearMinuto = false}) {
+  late final StreamController<DateTime> c;
+  Timer? inicial;
+  Timer? periodico;
+  c = StreamController<DateTime>(
+    onListen: () {
+      final ahora = reloj();
+      c.add(ahora);
+      if (alinearMinuto) {
+        final msHastaMinuto = (60 - ahora.second) * 1000 - ahora.millisecond;
+        inicial = Timer(Duration(milliseconds: msHastaMinuto > 0 ? msHastaMinuto : 60000), () {
+          if (c.isClosed) return;
+          c.add(reloj());
+          periodico = Timer.periodic(periodo, (_) {
+            if (!c.isClosed) c.add(reloj());
+          });
+        });
+      } else {
+        periodico = Timer.periodic(periodo, (_) {
+          if (!c.isClosed) c.add(reloj());
+        });
+      }
+    },
+    onCancel: () {
+      inicial?.cancel();
+      periodico?.cancel();
+    },
+  );
+  return c.stream;
+}
+
+/// Tic cada segundo para las cuentas atrás activas (se detiene cuando ningún
+/// widget visible lo observa).
+final ticProvider = StreamProvider.autoDispose<DateTime>((ref) {
   final reloj = ref.watch(relojProvider);
-  yield reloj();
-  yield* Stream<DateTime>.periodic(const Duration(seconds: 1), (_) => reloj());
+  return _relojPeriodico(reloj, const Duration(seconds: 1));
+});
+
+/// Tic cada minuto para vistas que solo muestran horas/minutos o comprueban
+/// ventanas de tiempo sin segundos.
+final ticMinutoProvider = StreamProvider.autoDispose<DateTime>((ref) {
+  final reloj = ref.watch(relojProvider);
+  return _relojPeriodico(reloj, const Duration(minutes: 1), alinearMinuto: true);
 });
 
 // ---------------------------------------------------------------------------
@@ -55,67 +95,122 @@ final ticProvider = StreamProvider<DateTime>((ref) async* {
 
 final sesionProvider = StreamProvider<Perfil?>((ref) => ref.watch(authRepositoryProvider).watchSesion());
 
-final ajustesProvider = StreamProvider<Ajustes>((ref) => ref.watch(ajustesRepositoryProvider).watchAjustes());
+final recuperacionPendienteProvider =
+    StreamProvider<bool>((ref) => ref.watch(authRepositoryProvider).watchRecuperacionPendiente());
+
+final usuariosDemoProvider =
+    FutureProvider.autoDispose<List<UsuarioDemo>>((ref) => ref.watch(authRepositoryProvider).usuariosDemo());
+
+/// Identificador del usuario con sesión activa (sirve para reiniciar los
+/// streams al cambiar de cuenta o cerrar sesión).
+final _uidSesionProvider = Provider<String?>((ref) => ref.watch(sesionProvider).valueOrNull?.id);
+
+final ajustesProvider = StreamProvider<Ajustes>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(ajustesRepositoryProvider).watchAjustes();
+});
 
 /// Ajustes con valor por defecto mientras carga.
 final ajustesActualesProvider = Provider<Ajustes>((ref) =>
     ref.watch(ajustesProvider).valueOrNull ?? ref.watch(ajustesRepositoryProvider).ajustesActuales);
 
-final avisosProvider = StreamProvider<List<Aviso>>((ref) => ref.watch(avisosRepositoryProvider).watchAvisos());
+final avisosProvider = StreamProvider<List<Aviso>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(avisosRepositoryProvider).watchAvisos();
+});
 
-final resumenInicioProvider =
-    StreamProvider<ResumenInicio>((ref) => ref.watch(inicioRepositoryProvider).watchResumenInicio());
+final resumenInicioProvider = StreamProvider.autoDispose<ResumenInicio>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(inicioRepositoryProvider).watchResumenInicio();
+});
 
-final zonasProvider = FutureProvider<List<String>>((ref) => ref.watch(puestosRepositoryProvider).zonas());
+final zonasProvider = FutureProvider<List<String>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(puestosRepositoryProvider).zonas();
+});
 
-final puestosZonaProvider = StreamProvider.family<List<PuestoVista>, String>(
-    (ref, zona) => ref.watch(puestosRepositoryProvider).watchPuestos(zona));
+final puestosZonaProvider = StreamProvider.autoDispose.family<List<PuestoVista>, String>((ref, zona) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(puestosRepositoryProvider).watchPuestos(zona);
+});
 
-final miReservaPuestoProvider =
-    StreamProvider<Reserva?>((ref) => ref.watch(puestosRepositoryProvider).watchMiReservaPuesto());
+final miReservaPuestoProvider = StreamProvider<Reserva?>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(puestosRepositoryProvider).watchMiReservaPuesto();
+});
 
-final historialProvider =
-    StreamProvider<List<Reserva>>((ref) => ref.watch(puestosRepositoryProvider).watchHistorial());
+final historialProvider = StreamProvider.autoDispose<List<Reserva>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(puestosRepositoryProvider).watchHistorial();
+});
 
-final strikesProvider = StreamProvider<List<Strike>>((ref) => ref.watch(puestosRepositoryProvider).watchStrikes());
+final strikesProvider = StreamProvider.autoDispose<List<Strike>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(puestosRepositoryProvider).watchStrikes();
+});
 
 final recursoProvider =
     FutureProvider.family<Recurso, String>((ref, id) => ref.watch(puestosRepositoryProvider).recurso(id));
 
-final salasProvider = StreamProvider<List<SalaVista>>((ref) => ref.watch(salasRepositoryProvider).watchSalas());
+final salasProvider = StreamProvider.autoDispose<List<SalaVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(salasRepositoryProvider).watchSalas();
+});
 
-final misReservasSalaProvider =
-    StreamProvider<List<ReservaSalaVista>>((ref) => ref.watch(salasRepositoryProvider).watchMisReservasSala());
+final misReservasSalaProvider = StreamProvider.autoDispose<List<ReservaSalaVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(salasRepositoryProvider).watchMisReservasSala();
+});
 
-final catalogoProvider =
-    StreamProvider<List<MaterialVista>>((ref) => ref.watch(materialRepositoryProvider).watchCatalogo());
+final catalogoProvider = StreamProvider.autoDispose<List<MaterialVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(materialRepositoryProvider).watchCatalogo();
+});
 
-final misPrestamosProvider =
-    StreamProvider<List<PrestamoVista>>((ref) => ref.watch(materialRepositoryProvider).watchMisPrestamos());
+final misPrestamosProvider = StreamProvider.autoDispose<List<PrestamoVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(materialRepositoryProvider).watchMisPrestamos();
+});
 
-final devolucionesPendientesProvider = StreamProvider<List<PrestamoVista>>(
-    (ref) => ref.watch(materialRepositoryProvider).watchDevolucionesPendientes());
+final devolucionesPendientesProvider = StreamProvider.autoDispose<List<PrestamoVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(materialRepositoryProvider).watchDevolucionesPendientes();
+});
 
-final misObjetosProvider =
-    StreamProvider<List<ObjetoPersonal>>((ref) => ref.watch(objetosRepositoryProvider).watchMisObjetos());
+final misObjetosProvider = StreamProvider.autoDispose<List<ObjetoPersonal>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(objetosRepositoryProvider).watchMisObjetos();
+});
 
-final encontradosProvider =
-    StreamProvider<List<ObjetoEncontrado>>((ref) => ref.watch(objetosRepositoryProvider).watchEncontrados());
+final encontradosProvider = StreamProvider.autoDispose<List<ObjetoEncontrado>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(objetosRepositoryProvider).watchEncontrados();
+});
 
-final estadisticasProvider =
-    StreamProvider<EstadisticasEstudio>((ref) => ref.watch(estudioRepositoryProvider).watchEstadisticas());
+final estadisticasProvider = StreamProvider.autoDispose<EstadisticasEstudio>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(estudioRepositoryProvider).watchEstadisticas();
+});
 
-final rankingProvider =
-    StreamProvider<List<EntradaRanking>>((ref) => ref.watch(estudioRepositoryProvider).watchRanking());
+final rankingProvider = StreamProvider.autoDispose<List<EntradaRanking>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(estudioRepositoryProvider).watchRanking();
+});
 
-final misAlertasProvider =
-    StreamProvider<List<AlertaHueco>>((ref) => ref.watch(estudioRepositoryProvider).watchMisAlertas());
+final misAlertasProvider = StreamProvider.autoDispose<List<AlertaHueco>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(estudioRepositoryProvider).watchMisAlertas();
+});
 
 final mejorHoraProvider =
     FutureProvider.autoDispose<RecomendacionesHora?>((ref) => ref.watch(estudioRepositoryProvider).mejorHora());
 
-final incidenciasAbiertasProvider = StreamProvider<List<IncidenciaVista>>(
-    (ref) => ref.watch(incidenciasRepositoryProvider).watchIncidenciasAbiertas());
+final incidenciasAbiertasProvider = StreamProvider.autoDispose<List<IncidenciaVista>>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(incidenciasRepositoryProvider).watchIncidenciasAbiertas();
+});
 
-final resumenOcupacionProvider =
-    StreamProvider<ResumenOcupacion>((ref) => ref.watch(gestionRepositoryProvider).watchResumenOcupacion());
+final resumenOcupacionProvider = StreamProvider.autoDispose<ResumenOcupacion>((ref) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(gestionRepositoryProvider).watchResumenOcupacion();
+});

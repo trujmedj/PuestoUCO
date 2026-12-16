@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -258,27 +260,89 @@ IconData iconoIncidencia(TipoIncidencia t) => switch (t) {
       TipoIncidencia.material => Icons.build_outlined,
     };
 
-/// Icono del logotipo: etiqueta NFC con silla.
+/// Icono del logotipo oficial de PuestoUCO (especificación, portada y fig. 3):
+/// círculo Verde Campus con silueta de silla blanca y tres ondas NFC Azul Tinta.
 class LogoPuesto extends StatelessWidget {
-  const LogoPuesto({super.key, this.tamano = 72});
+  const LogoPuesto({super.key, this.tamano = 76});
 
+  /// Diámetro del círculo verde. El ancho y alto totales se escalan a partir de él.
   final double tamano;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: tamano,
-          height: tamano,
-          decoration: const BoxDecoration(color: AppColors.verdeCampus, shape: BoxShape.circle),
-          child: Icon(Icons.chair_alt_outlined, color: Colors.white, size: tamano * 0.5),
-        ),
-        Icon(Icons.wifi, size: tamano * 0.55, color: AppColors.azulTinta),
-      ],
+    final r = tamano / 2;
+    // Ancho: [-1.00 R .. +1.90 R] = 2.90 R; Alto: [-1.42 R .. +1.42 R] = 2.84 R.
+    return Semantics(
+      label: 'Logotipo de PuestoUCO',
+      child: SizedBox(
+        width: r * 2.92,
+        height: r * 2.86,
+        child: CustomPaint(painter: _LogoPuestoPainter(r)),
+      ),
     );
   }
+}
+
+class _LogoPuestoPainter extends CustomPainter {
+  const _LogoPuestoPainter(this.r);
+
+  final double r;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = r * 1.01;
+    final cy = size.height / 2;
+
+    // 1. Círculo Verde Campus (#1B7F5A)
+    canvas.drawCircle(
+      Offset(cx, cy),
+      r,
+      Paint()..color = AppColors.verdeCampus,
+    );
+
+    // 2. Silueta blanca de la silla
+    final silla = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.115 * r
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final xBack = cx - 0.25 * r;
+    final yTop = cy - 0.42 * r;
+    final yBot = cy + 0.40 * r;
+    final ySeat = cy + 0.09 * r;
+    final xFront = cx + 0.20 * r;
+    final xSeatTip = cx + 0.28 * r;
+
+    canvas.drawLine(Offset(xBack, yTop), Offset(xBack, yBot), silla);
+    canvas.drawLine(Offset(xBack, ySeat), Offset(xSeatTip, ySeat), silla);
+    canvas.drawLine(Offset(xFront, ySeat), Offset(xFront, yBot), silla);
+
+    // 3. Tres ondas NFC concéntricas en Azul Tinta (#1F3A5F) degradadas
+    final ondas = <(double, double, double)>[
+      (1.24 * r, 46 * math.pi / 180, 1.00),
+      (1.54 * r, 47 * math.pi / 180, 0.70),
+      (1.84 * r, 48 * math.pi / 180, 0.42),
+    ];
+    for (final (radio, angulo, opacidad) in ondas) {
+      final p = Paint()
+        ..color = AppColors.azulTinta.withAlpha((255 * opacidad).round())
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.11 * r
+        ..strokeCap = StrokeCap.round;
+      canvas.drawArc(
+        Rect.fromCircle(center: Offset(cx, cy), radius: radio),
+        -angulo,
+        angulo * 2,
+        false,
+        p,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LogoPuestoPainter old) => old.r != r;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PuestoUCO · Cuenta</title>
+<link rel="icon" type="image/svg+xml" href="../logo.svg">
+<link rel="stylesheet" href="../estilo.css">
+<style>
+  .campo { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 15px; margin: 6px 0 12px; box-sizing: border-box; }
+  .error-msg { color: #C8423B; font-weight: 600; }
+  .ok-msg { color: #1B7F5A; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header><img class="logo-img" src="../logo.svg" alt="PuestoUCO"><strong class="marca"><span class="marca-puesto">Puesto</span><span class="marca-uco">UCO</span></strong></header>
+
+  <section id="cargando" class="tarjeta">
+    <p>Comprobando enlace…</p>
+  </section>
+
+  <!-- Verificación de correo completada -->
+  <section id="verificado" class="tarjeta" hidden>
+    <h1>¡Correo verificado!</h1>
+    <p>Tu cuenta institucional de PuestoUCO ya está activa. Puedes volver a la aplicación e iniciar sesión.</p>
+    <div class="acciones">
+      <a id="abrir-verif" class="boton" href="#">Abrir PuestoUCO</a>
+    </div>
+  </section>
+
+  <!-- Formulario para establecer nueva contraseña (recuperación) -->
+  <section id="recuperar" class="tarjeta" hidden>
+    <h1>Nueva contraseña</h1>
+    <p>Introduce tu nueva contraseña para tu cuenta de PuestoUCO (mínimo 8 caracteres).</p>
+    <form id="form-pass">
+      <label for="p1">Nueva contraseña</label>
+      <input id="p1" class="campo" type="password" minlength="8" required autocomplete="new-password">
+      <label for="p2">Repetir contraseña</label>
+      <input id="p2" class="campo" type="password" minlength="8" required autocomplete="new-password">
+      <p id="pass-msg" class="pequeno" role="status"></p>
+      <button id="btn-guardar" type="submit" class="boton">Guardar contraseña</button>
+    </form>
+  </section>
+
+  <!-- Contraseña actualizada con éxito -->
+  <section id="recuperado" class="tarjeta" hidden>
+    <h1>Contraseña actualizada</h1>
+    <p class="ok-msg">Ya puedes iniciar sesión en PuestoUCO con tu nueva contraseña.</p>
+    <div class="acciones">
+      <a id="abrir-rec" class="boton" href="#">Abrir PuestoUCO</a>
+    </div>
+  </section>
+
+  <!-- Enlace con código PKCE: abrir en la app -->
+  <section id="abrir-app" class="tarjeta" hidden>
+    <h1>Continúa en PuestoUCO</h1>
+    <p>Pulsa el botón para completar la verificación en la aplicación instalada en tu móvil.</p>
+    <div class="acciones">
+      <a id="abrir-pkce" class="boton" href="#">Abrir en PuestoUCO</a>
+    </div>
+  </section>
+
+  <!-- Error -->
+  <section id="error" class="tarjeta" hidden>
+    <h1>Enlace no válido o caducado</h1>
+    <p id="error-texto" class="error-msg">El enlace ha caducado o ya se ha utilizado. Solicita uno nuevo desde la app.</p>
+    <div class="acciones">
+      <a id="abrir-err" class="boton secundario" href="#">Volver a PuestoUCO</a>
+    </div>
+  </section>
+</main>
+<script src="../config.js"></script>
+<script>
+(function () {
+  const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const query = new URLSearchParams(location.search);
+  const ver = (id) => { for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id; };
+
+  const intentBase = 'intent://' + location.host + location.pathname + location.search + location.hash +
+    '#Intent;scheme=https;package=' + PUESTOUCO.paquete + ';end';
+  for (const id of ['abrir-verif', 'abrir-rec', 'abrir-pkce', 'abrir-err']) {
+    const el = document.getElementById(id);
+    if (el) el.href = intentBase;
+  }
+
+  const err = hash.get('error_description') || hash.get('error') || query.get('error_description') || query.get('error');
+  if (err) {
+    document.getElementById('error-texto').textContent = decodeURIComponent(err.replace(/\+/g, ' '));
+    ver('error');
+    return;
+  }
+
+  const accessToken = hash.get('access_token');
+  const type = hash.get('type') || query.get('type') || '';
+  const code = query.get('code');
+
+  if (accessToken && type === 'recovery') {
+    ver('recuperar');
+    const form = document.getElementById('form-pass');
+    const msg = document.getElementById('pass-msg');
+    const btn = document.getElementById('btn-guardar');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const p1 = document.getElementById('p1').value;
+      const p2 = document.getElementById('p2').value;
+      if (p1.length < 8) { msg.className = 'pequeno error-msg'; msg.textContent = 'Mínimo 8 caracteres.'; return; }
+      if (p1 !== p2) { msg.className = 'pequeno error-msg'; msg.textContent = 'Las contraseñas no coinciden.'; return; }
+      btn.disabled = true;
+      msg.className = 'pequeno';
+      msg.textContent = 'Guardando…';
+      try {
+        const r = await fetch(PUESTOUCO.supabaseUrl + '/auth/v1/user', {
+          method: 'PUT',
+          headers: {
+            'apikey': PUESTOUCO.supabaseClave,
+            'Authorization': 'Bearer ' + accessToken,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ password: p1 }),
+        });
+        const datos = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((datos && (datos.msg || datos.message || datos.error_description)) || ('HTTP ' + r.status));
+        ver('recuperado');
+      } catch (ex) {
+        msg.className = 'pequeno error-msg';
+        msg.textContent = 'No se pudo cambiar la contraseña: ' + ex.message;
+        btn.disabled = false;
+      }
+    });
+    return;
+  }
+
+  if (accessToken) {
+    ver('verificado');
+    return;
+  }
+
+  if (code) {
+    ver('abrir-app');
+    return;
+  }
+
+  ver('verificado');
+})();
+</script>
+</body>
+</html>

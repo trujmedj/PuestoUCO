@@ -47,7 +47,7 @@ class _IncidenciaScreenState extends ConsumerState<IncidenciaScreen> {
 
   Future<void> _elegirFoto() async {
     try {
-      final foto = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 70, maxWidth: 1600);
+      final foto = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 65, maxWidth: 1280);
       if (foto != null && mounted) setState(() => _foto = foto.path);
     } catch (_) {
       if (mounted) mostrarMensaje(context, 'No se pudo abrir la cámara.', error: true);
