@@ -163,6 +163,15 @@ DecisionToque _decidirPuesto(ContextoRecurso c, DateTime ahora, Ajustes ajustes)
     }
   }
   if (c.estado == EstadoRecurso.libre) {
+    if (c.rol == Rol.personal) {
+      // El personal gestiona los puestos, no los reserva para sí mismo.
+      return const DecisionToque(
+        estadoTexto: 'Libre',
+        explicacion: 'El puesto está libre. Como personal de biblioteca puedes bloquearlo desde Gestión '
+            'o reportar una incidencia.',
+        otras: [reportar],
+      );
+    }
     if (c.penalizado) {
       return const DecisionToque(
         estadoTexto: 'Libre',

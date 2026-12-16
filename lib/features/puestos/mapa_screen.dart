@@ -28,11 +28,13 @@ class _MapaScreenState extends ConsumerState<MapaScreen> {
   @override
   Widget build(BuildContext context) {
     final zonas = ref.watch(zonasProvider);
+    final esPersonal = ref.watch(sesionProvider).valueOrNull?.esPersonal ?? false;
     return Scaffold(
       appBar: BarraPuesto(
         titulo: 'Mapa de puestos',
         subtitulo: 'Biblioteca Rabanales',
         acciones: [
+          if (!esPersonal)
           IconButton(
             tooltip: '¿Cuándo voy?',
             onPressed: () => context.go('/inicio/mejor-hora'),

@@ -133,86 +133,14 @@ class _OyenteAvisosState extends ConsumerState<_OyenteAvisos> {
   Future<void> _mostrarNuevaContrasena() async {
     if (_dialogoRecuperacionAbierto || !mounted) return;
     _dialogoRecuperacionAbierto = true;
-    final p1 = TextEditingController();
-    final p2 = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    var guardando = false;
-    String? error;
     try {
-      await showDialog<void>(
+      final guardada = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
-        builder: (c) => StatefulBuilder(
-          builder: (c, setState) => AlertDialog(
-            title: const Text('Nueva contraseña'),
-            content: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Elige tu nueva contraseña para PuestoUCO (mínimo 8 caracteres).'),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: p1,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Nueva contraseña'),
-                    validator: (v) => (v == null || v.length < 8) ? 'Mínimo 8 caracteres' : null,
-                  ),
-                  const SizedBox(height: 10),
-                  TextFormField(
-                    controller: p2,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Repetir contraseña'),
-                    validator: (v) => v != p1.text ? 'Las contraseñas no coinciden' : null,
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    CajaInfo(texto: error!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: guardando
-                    ? null
-                    : () {
-                        ref.read(authRepositoryProvider).limpiarRecuperacionPendiente();
-                        Navigator.pop(c);
-                      },
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: guardando
-                    ? null
-                    : () async {
-                        if (!formKey.currentState!.validate()) return;
-                        setState(() {
-                          guardando = true;
-                          error = null;
-                        });
-                        try {
-                          await ref.read(authRepositoryProvider).actualizarContrasena(p1.text);
-                          if (!c.mounted) return;
-                          Navigator.pop(c);
-                          if (mounted) mostrarMensaje(context, 'Contraseña actualizada correctamente.');
-                        } catch (e) {
-                          if (!c.mounted) return;
-                          setState(() {
-                            guardando = false;
-                            error = mensajeDeError(e);
-                          });
-                        }
-                      },
-                child: Text(guardando ? 'Guardando…' : 'Guardar'),
-              ),
-            ],
-          ),
-        ),
+        builder: (_) => const _DialogoNuevaContrasena(),
       );
+      if (guardada == true && mounted) mostrarMensaje(context, 'Contraseña actualizada correctamente.');
     } finally {
-      p1.dispose();
-      p2.dispose();
       _dialogoRecuperacionAbierto = false;
     }
   }
@@ -238,6 +166,9 @@ class _OyenteAvisosState extends ConsumerState<_OyenteAvisos> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         backgroundColor: aviso.importante ? AppColors.ambarAviso : AppColors.azulTinta,
         duration: Duration(seconds: aviso.importante ? 6 : 3),
+        // Con botón de acción el aviso se quedaba fijo para siempre: se fuerza
+        // a que desaparezca al cumplirse la duración.
+        persist: false,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,5 +187,99 @@ class _OyenteAvisosState extends ConsumerState<_OyenteAvisos> {
       ));
     });
     return widget.child;
+  }
+}
+
+/// Diálogo para elegir la contraseña nueva tras abrir el enlace de
+/// recuperación. Tiene estado propio para que los controladores de los campos
+/// no se liberen mientras el diálogo aún se está cerrando.
+class _DialogoNuevaContrasena extends ConsumerStatefulWidget {
+  const _DialogoNuevaContrasena();
+
+  @override
+  ConsumerState<_DialogoNuevaContrasena> createState() => _DialogoNuevaContrasenaState();
+}
+
+class _DialogoNuevaContrasenaState extends ConsumerState<_DialogoNuevaContrasena> {
+  final _p1 = TextEditingController();
+  final _p2 = TextEditingController();
+  final _formulario = GlobalKey<FormState>();
+  bool _guardando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _p1.dispose();
+    _p2.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    if (!_formulario.currentState!.validate()) return;
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).actualizarContrasena(_p1.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _error = mensajeDeError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Nueva contraseña'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formulario,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Elige tu nueva contraseña para PuestoUCO (mínimo 8 caracteres).'),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _p1,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Nueva contraseña'),
+                validator: (v) => (v == null || v.length < 8) ? 'Mínimo 8 caracteres' : null,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _p2,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Repetir contraseña'),
+                validator: (v) => v != _p1.text ? 'Las contraseñas no coinciden' : null,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                CajaInfo(texto: _error!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _guardando
+              ? null
+              : () {
+                  ref.read(authRepositoryProvider).limpiarRecuperacionPendiente();
+                  Navigator.of(context).pop(false);
+                },
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _guardando ? null : _guardar,
+          child: Text(_guardando ? 'Guardando…' : 'Guardar'),
+        ),
+      ],
+    );
   }
 }

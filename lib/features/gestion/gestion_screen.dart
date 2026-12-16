@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/config.dart';
+import '../../core/errores.dart';
 import '../../core/formato.dart';
 import '../../core/theme.dart';
 import '../../domain/modelos.dart';
@@ -62,97 +63,46 @@ class _Resumen extends ConsumerWidget {
     final resumen = ref.watch(resumenOcupacionProvider);
     final incidenciasAsync = ref.watch(incidenciasAbiertasProvider);
     final incidencias = incidenciasAsync.valueOrNull ?? const <IncidenciaVista>[];
-    return Asincrono<ResumenOcupacion>(
-      valor: resumen,
-      builder: (r) => RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(resumenOcupacionProvider);
-          ref.invalidate(incidenciasAbiertasProvider);
-        },
-        child: ListView(
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(resumenOcupacionProvider);
+        ref.invalidate(incidenciasAbiertasProvider);
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           const TarjetaHorario(),
           const SizedBox(height: 12),
-          if (r.reservasAnalizadas == 0)
-            const CajaInfo(texto: 'Sin datos del periodo.', icono: Icons.info_outline)
-          else ...[
-            Row(
-              children: [
-                Expanded(child: _Kpi(titulo: 'Ocupación efectiva', valor: porcentaje(r.ocupacionEfectiva), detalle: '7 días')),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _Kpi(
-                    titulo: 'Tasa de no-show',
-                    valor: porcentaje(r.tasaNoShow),
-                    detalle: 'objetivo ≤ 10 %',
-                    alerta: r.tasaNoShow > 0.10,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _Kpi(
-                    titulo: 'Conversión',
-                    valor: porcentaje(r.conversion),
-                    detalle: 'objetivo ≥ 85 %',
-                    alerta: r.conversion < 0.85,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: _Kpi(titulo: 'Abandono de pausas', valor: porcentaje(r.abandonoPausas), detalle: '14 días')),
-              ],
-            ),
-          ],
-          const TituloSeccion('Ocupación por zona (ahora)'),
-          Tarjeta(
-            child: Column(
-              children: [
-                for (final e in (r.ocupacionActualPorZona.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
-                  _Barra(etiqueta: 'Zona ${e.key}', valor: e.value),
-              ],
-            ),
-          ),
-          const TituloSeccion('Ocupación media por franja (7 días)'),
-          Tarjeta(
-            child: SizedBox(
-              height: 120,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final e in r.ocupacionPorFranja.entries)
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Container(
-                            height: 90 * e.value + 2,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: e.value > 0.75 ? AppColors.rojoOcupado : AppColors.verdeCampus,
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text('${e.key}', style: const TextStyle(fontSize: 9, color: AppColors.grisPizarra)),
-                        ],
-                      ),
-                    ),
-                ],
+          // Los KPI y las incidencias se cargan por separado: si una consulta
+          // falla, la otra se sigue viendo.
+          ...resumen.when(
+            data: _indicadores,
+            loading: () => const [
+              Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+            ],
+            error: (e, _) => [
+              _ErrorCarga(
+                titulo: 'No se han podido cargar los indicadores.',
+                error: e,
+                onReintentar: () => ref.invalidate(resumenOcupacionProvider),
               ),
-            ),
+            ],
           ),
           TituloSeccion('Incidencias abiertas',
               accion: ChipEstado(
                   texto: '${incidencias.length}', color: AppColors.ambarAviso, icono: Icons.warning_amber_rounded)),
-          Asincrono<List<IncidenciaVista>>(
-            valor: incidenciasAsync,
-            builder: (lista) => lista.isEmpty
+          incidenciasAsync.when(
+            data: (lista) => lista.isEmpty
                 ? const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas.')
                 : Column(children: [for (final i in lista.take(3)) _FilaIncidencia(vista: i)]),
+            loading: () =>
+                const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+            error: (e, _) => _ErrorCarga(
+              titulo: 'No se han podido cargar las incidencias.',
+              error: e,
+              onReintentar: () => ref.invalidate(incidenciasAbiertasProvider),
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -175,7 +125,120 @@ class _Resumen extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  List<Widget> _indicadores(ResumenOcupacion r) => [
+        if (r.reservasAnalizadas == 0)
+          const CajaInfo(texto: 'Sin datos del periodo.', icono: Icons.info_outline)
+        else ...[
+          Row(
+            children: [
+              Expanded(child: _Kpi(titulo: 'Ocupación efectiva', valor: porcentaje(r.ocupacionEfectiva), detalle: '7 días')),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _Kpi(
+                  titulo: 'Tasa de no-show',
+                  valor: porcentaje(r.tasaNoShow),
+                  detalle: 'objetivo ≤ 10 %',
+                  alerta: r.tasaNoShow > 0.10,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _Kpi(
+                  titulo: 'Conversión',
+                  valor: porcentaje(r.conversion),
+                  detalle: 'objetivo ≥ 85 %',
+                  alerta: r.conversion < 0.85,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: _Kpi(titulo: 'Abandono de pausas', valor: porcentaje(r.abandonoPausas), detalle: '14 días')),
+            ],
+          ),
+        ],
+        const TituloSeccion('Ocupación por zona (ahora)'),
+        Tarjeta(
+          child: Column(
+            children: [
+              for (final e in (r.ocupacionActualPorZona.entries.toList()..sort((a, b) => a.key.compareTo(b.key))))
+                _Barra(etiqueta: 'Zona ${e.key}', valor: e.value.clamp(0.0, 1.0)),
+            ],
+          ),
         ),
+        const TituloSeccion('Ocupación media por franja (7 días)'),
+        Tarjeta(
+          child: SizedBox(
+            height: 120,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final e in r.ocupacionPorFranja.entries)
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          height: 90 * e.value.clamp(0.0, 1.0) + 2,
+                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: e.value > 0.75 ? AppColors.rojoOcupado : AppColors.verdeCampus,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text('${e.key}', style: const TextStyle(fontSize: 9, color: AppColors.grisPizarra)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ];
+}
+
+/// Error de carga con el detalle técnico y un botón para reintentar, para que
+/// un fallo no deje la pestaña en blanco ni oculte su causa.
+class _ErrorCarga extends StatelessWidget {
+  const _ErrorCarga({required this.titulo, required this.error, required this.onReintentar});
+
+  final String titulo;
+  final Object error;
+  final VoidCallback onReintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    final detalle = error is AppException ? (error as AppException).mensaje : error.toString();
+    return Tarjeta(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.error_outline, color: AppColors.rojoOcupado),
+              const SizedBox(width: 8),
+              Expanded(child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700))),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(detalle, maxLines: 6, overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: onReintentar,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Reintentar'),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -397,6 +460,16 @@ class _Incidencias extends ConsumerWidget {
     final lista = ref.watch(incidenciasAbiertasProvider);
     return Asincrono<List<IncidenciaVista>>(
       valor: lista,
+      error: (e) => ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+        children: [
+          _ErrorCarga(
+            titulo: 'No se han podido cargar las incidencias.',
+            error: e,
+            onReintentar: () => ref.invalidate(incidenciasAbiertasProvider),
+          ),
+        ],
+      ),
       builder: (l) => RefreshIndicator(
         onRefresh: () async => ref.invalidate(incidenciasAbiertasProvider),
         child: l.isEmpty
@@ -488,6 +561,9 @@ class _FilaIncidencia extends ConsumerWidget {
                   ),
                 const SizedBox(width: 6),
                 FilledButton.tonalIcon(
+                  // El tema da ancho infinito a los botones rellenos; dentro de
+                  // una fila eso impedía pintar el botón.
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                   onPressed: () => ejecutar(
                       context, () => ref.read(incidenciasRepositoryProvider).resolverIncidencia(i.id),
                       exito: 'Incidencia resuelta.'),

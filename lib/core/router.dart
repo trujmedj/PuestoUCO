@@ -69,6 +69,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         return '/inicio';
       }
       if (ruta.startsWith('/gestion') && !perfil.esPersonal) return '/inicio';
+      // El personal no reserva, no registra sesiones de estudio ni objetos propios.
+      if (perfil.esPersonal &&
+          (ruta.startsWith('/reservas') ||
+              ruta.startsWith('/inicio/objetos') ||
+              ruta.startsWith('/inicio/estudio') ||
+              ruta.startsWith('/inicio/mejor-hora'))) {
+        return '/gestion';
+      }
       return null;
     },
     routes: [

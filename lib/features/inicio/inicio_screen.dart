@@ -16,6 +16,7 @@ class InicioScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final perfil = ref.watch(sesionProvider).valueOrNull;
+    final esPersonal = perfil?.esPersonal ?? false;
     final resumen = ref.watch(resumenInicioProvider);
     final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     final noLeidos = resumen.valueOrNull?.avisosNoLeidos ?? 0;
@@ -39,8 +40,8 @@ class InicioScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
-          if (!(perfil?.esPersonal ?? false)) const _ResumenReserva(),
-          if (perfil?.esPersonal ?? false) _TarjetaPersonal(resumen: resumen.valueOrNull),
+          if (!esPersonal) const _ResumenReserva(),
+          if (esPersonal) _TarjetaPersonal(resumen: resumen.valueOrNull),
           const SizedBox(height: 14),
           Asincrono<ResumenInicio>(
             valor: resumen,
@@ -83,18 +84,30 @@ class InicioScreen extends ConsumerWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _Mosaico(
-                        icono: Icons.sell_outlined,
-                        color: AppColors.rojoOcupado,
-                        titulo: 'Mis objetos',
-                        detalle: r.objetosPerdidos > 0
-                            ? '${r.objetosPerdidos} marcado como perdido'
-                            : '${r.misObjetos} pegatinas vinculadas',
-                        onTap: () => context.go('/inicio/objetos'),
-                      ),
+                      // El personal no tiene objetos propios: ve las incidencias.
+                      child: esPersonal
+                          ? _Mosaico(
+                              icono: Icons.report_problem_outlined,
+                              color: AppColors.rojoOcupado,
+                              titulo: 'Incidencias',
+                              detalle: r.incidenciasAbiertas == 1
+                                  ? '1 incidencia abierta'
+                                  : '${r.incidenciasAbiertas} incidencias abiertas',
+                              onTap: () => context.go('/gestion'),
+                            )
+                          : _Mosaico(
+                              icono: Icons.sell_outlined,
+                              color: AppColors.rojoOcupado,
+                              titulo: 'Mis objetos',
+                              detalle: r.objetosPerdidos > 0
+                                  ? '${r.objetosPerdidos} marcado como perdido'
+                                  : '${r.misObjetos} pegatinas vinculadas',
+                              onTap: () => context.go('/inicio/objetos'),
+                            ),
                     ),
                   ],
                 ),
+                if (!esPersonal) ...[
                 const SizedBox(height: 12),
                 Tarjeta(
                   onTap: () => context.go('/inicio/estudio'),
@@ -139,6 +152,7 @@ class InicioScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                ],
               ],
             ),
           ),
