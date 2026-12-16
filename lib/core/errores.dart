@@ -106,6 +106,23 @@ class AppException implements Exception {
     return AppException(c, 'No se ha podido completar la acción ($c).');
   }
 
+  /// Código de PostgREST cuando la función RPC no existe en la base de datos
+  /// (normalmente porque falta aplicar una migración en Supabase).
+  static const codigoFuncionInexistente = 'PGRST202';
+
+  static const funcionNoDisponible = AppException(
+    'FUNCION_NO_DISPONIBLE',
+    'Esta acción todavía no está disponible en el servidor: falta aplicar la última '
+        'actualización de la base de datos. Avisa al equipo.',
+  );
+
+  /// Traduce un error de PostgREST. Si la función no existe se devuelve un
+  /// mensaje claro en lugar del texto técnico en inglés del servidor.
+  static AppException desdePostgrest({String? codigo, required String mensaje, String? detalle}) {
+    if (codigo == codigoFuncionInexistente) return funcionNoDisponible;
+    return desdeCodigo(mensaje, detalle);
+  }
+
   @override
   String toString() => mensaje;
 }
