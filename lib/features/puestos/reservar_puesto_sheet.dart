@@ -66,13 +66,14 @@ List<DateTime?> opcionesInicioDisponibles(
     for (final o in base)
       if (o != null && libre(o)) o,
   };
-  // Si una reserva ajena termina en un cuarto de hora (:15 o :45), se ofrece
-  // también ese instante para no desperdiciar ese hueco.
+  // Tras cada reserva ajena se ofrece el primer cuarto de hora libre: si termina
+  // a las 14:31 se puede empezar a las 14:45 en vez de esperar a las 15:00.
   for (final p in ocupados) {
-    final f = p.fin;
-    if (f.minute % 15 == 0 &&
-        f.second == 0 &&
-        mismoDia(f, dia) &&
+    var f = DateTime(p.fin.year, p.fin.month, p.fin.day, p.fin.hour, p.fin.minute);
+    if (f.isBefore(p.fin)) f = f.add(const Duration(minutes: 1));
+    final resto = f.minute % 15;
+    if (resto != 0) f = f.add(Duration(minutes: 15 - resto));
+    if (mismoDia(f, dia) &&
         !f.isBefore(abre) &&
         !f.isAfter(ultimo) &&
         (manana || f.isAfter(ahora)) &&

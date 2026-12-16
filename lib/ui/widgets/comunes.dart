@@ -141,11 +141,14 @@ class Vacio extends StatelessWidget {
 
 /// Pinta un AsyncValue con estados de carga y error coherentes.
 class Asincrono<T> extends StatelessWidget {
-  const Asincrono({super.key, required this.valor, required this.builder, this.cargando});
+  const Asincrono({super.key, required this.valor, required this.builder, this.cargando, this.error});
 
   final AsyncValue<T> valor;
   final Widget Function(T datos) builder;
   final Widget? cargando;
+
+  /// Vista de error propia; por defecto se muestra el mensaje centrado.
+  final Widget Function(Object error)? error;
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +156,9 @@ class Asincrono<T> extends StatelessWidget {
       data: builder,
       loading: () =>
           cargando ?? const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-      error: (e, _) => Padding(
+      error: (e, _) => error != null
+          ? error!(e)
+          : Padding(
         padding: const EdgeInsets.all(24),
         child: Center(child: Text(mensajeDeError(e), textAlign: TextAlign.center)),
       ),

@@ -98,91 +98,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _recuperarContrasena() async {
-    final controlador = TextEditingController(text: _correo.text.trim());
-    final formKey = GlobalKey<FormState>();
-    var enviando = false;
-    String? errorDialogo;
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (c) => StatefulBuilder(
-          builder: (c, setStateDialogo) => AlertDialog(
-            title: const Text('Recuperar contraseña'),
-            content: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Escribe tu correo institucional y te enviaremos un enlace para elegir una contraseña nueva.',
-                    style: TextStyle(fontSize: 13.5),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: controlador,
-                    keyboardType: TextInputType.emailAddress,
-                    autocorrect: false,
-                    autofocus: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.mail_outline),
-                      hintText: 'nombre.apellido@uco.es',
-                    ),
-                    validator: (v) {
-                      if (v == null || v.trim().isEmpty) return 'Escribe tu correo';
-                      if (!AppConfig.esCorreoInstitucional(v)) {
-                        return 'Solo se admite el correo @${AppConfig.dominioInstitucional}';
-                      }
-                      return null;
-                    },
-                  ),
-                  if (errorDialogo != null) ...[
-                    const SizedBox(height: 10),
-                    CajaInfo(texto: errorDialogo!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: enviando ? null : () => Navigator.pop(c),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: enviando
-                    ? null
-                    : () async {
-                        if (!formKey.currentState!.validate()) return;
-                        setStateDialogo(() {
-                          enviando = true;
-                          errorDialogo = null;
-                        });
-                        try {
-                          await ref.read(authRepositoryProvider).recuperarContrasena(controlador.text);
-                          if (!c.mounted) return;
-                          Navigator.pop(c);
-                          if (mounted) {
-                            mostrarMensaje(
-                              context,
-                              'Si existe una cuenta con ese correo, recibirás un enlace para restablecer la contraseña.',
-                            );
-                          }
-                        } catch (e) {
-                          if (!c.mounted) return;
-                          setStateDialogo(() {
-                            enviando = false;
-                            errorDialogo = mensajeDeError(e);
-                          });
-                        }
-                      },
-                child: Text(enviando ? 'Enviando…' : 'Enviar enlace'),
-              ),
-            ],
-          ),
-        ),
+    final enviado = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DialogoRecuperar(correoInicial: _correo.text.trim()),
+    );
+    if (enviado == true && mounted) {
+      mostrarMensaje(
+        context,
+        'Si existe una cuenta con ese correo, recibirás un enlace para restablecer la contraseña.',
       );
-    } finally {
-      controlador.dispose();
     }
   }
 
@@ -526,6 +450,104 @@ class _ListaUsuariosDemo extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Diálogo de «¿Olvidaste la contraseña?». Es un widget con estado propio para
+/// que el controlador del campo viva hasta que termina la animación de cierre
+/// (liberarlo antes provocaba la pantalla roja de error).
+class _DialogoRecuperar extends ConsumerStatefulWidget {
+  const _DialogoRecuperar({required this.correoInicial});
+
+  final String correoInicial;
+
+  @override
+  ConsumerState<_DialogoRecuperar> createState() => _DialogoRecuperarState();
+}
+
+class _DialogoRecuperarState extends ConsumerState<_DialogoRecuperar> {
+  late final TextEditingController _correo = TextEditingController(text: widget.correoInicial);
+  final _formulario = GlobalKey<FormState>();
+  bool _enviando = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _correo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _enviar() async {
+    if (!_formulario.currentState!.validate()) return;
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    try {
+      await ref.read(authRepositoryProvider).recuperarContrasena(_correo.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _error = mensajeDeError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Recuperar contraseña'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formulario,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Escribe tu correo institucional y te enviaremos un enlace para elegir una contraseña nueva.',
+                style: TextStyle(fontSize: 13.5),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _correo,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.mail_outline),
+                  hintText: 'nombre.apellido@uco.es',
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'Escribe tu correo';
+                  if (!AppConfig.esCorreoInstitucional(v)) {
+                    return 'Solo se admite el correo @${AppConfig.dominioInstitucional}';
+                  }
+                  return null;
+                },
+                onFieldSubmitted: (_) => _enviando ? null : _enviar(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                CajaInfo(texto: _error!, icono: Icons.error_outline, color: AppColors.rojoOcupado),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _enviando ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _enviando ? null : _enviar,
+          child: Text(_enviando ? 'Enviando…' : 'Enviar enlace'),
+        ),
+      ],
     );
   }
 }
