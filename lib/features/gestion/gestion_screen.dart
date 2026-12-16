@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -58,10 +60,16 @@ class _Resumen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final resumen = ref.watch(resumenOcupacionProvider);
-    final incidencias = ref.watch(incidenciasAbiertasProvider).valueOrNull ?? const [];
+    final incidenciasAsync = ref.watch(incidenciasAbiertasProvider);
+    final incidencias = incidenciasAsync.valueOrNull ?? const <IncidenciaVista>[];
     return Asincrono<ResumenOcupacion>(
       valor: resumen,
-      builder: (r) => ListView(
+      builder: (r) => RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(resumenOcupacionProvider);
+          ref.invalidate(incidenciasAbiertasProvider);
+        },
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
         children: [
           const TarjetaHorario(),
@@ -140,10 +148,12 @@ class _Resumen extends ConsumerWidget {
           TituloSeccion('Incidencias abiertas',
               accion: ChipEstado(
                   texto: '${incidencias.length}', color: AppColors.ambarAviso, icono: Icons.warning_amber_rounded)),
-          if (incidencias.isEmpty)
-            const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas.')
-          else
-            for (final i in incidencias.take(3)) _FilaIncidencia(vista: i),
+          Asincrono<List<IncidenciaVista>>(
+            valor: incidenciasAsync,
+            builder: (lista) => lista.isEmpty
+                ? const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas.')
+                : Column(children: [for (final i in lista.take(3)) _FilaIncidencia(vista: i)]),
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -165,6 +175,7 @@ class _Resumen extends ConsumerWidget {
             ],
           ),
         ],
+        ),
       ),
     );
   }
@@ -243,42 +254,94 @@ class _PuestosState extends ConsumerState<_Puestos> {
   @override
   Widget build(BuildContext context) {
     final zonas = ref.watch(zonasProvider).valueOrNull ?? const ['A', 'B', 'C'];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-      children: [
-        SegmentedButton<String>(
-          segments: [
-            for (final z in zonas) ButtonSegment(value: z, label: Text('Zona $z')),
-            const ButtonSegment(value: _salas, label: Text('Salas')),
-          ],
-          selected: {_zona},
-          showSelectedIcon: false,
-          onSelectionChanged: (s) => setState(() => _zona = s.first),
-        ),
-        const SizedBox(height: 8),
-        const CajaInfo(
-          texto: 'Desde el menú de cada recurso puedes bloquearlo o grabar su etiqueta NFC.',
-          icono: Icons.contactless_outlined,
-        ),
-        const SizedBox(height: 12),
-        if (_zona == _salas)
-          Asincrono<List<SalaVista>>(
-            valor: ref.watch(salasProvider),
-            builder: (lista) => Card(
-              child: Column(
-                children: [for (final s in lista) _filaRecurso(context, s.sala, s.estado, 0)],
-              ),
-            ),
-          )
-        else
-          Asincrono<List<PuestoVista>>(
-            valor: ref.watch(puestosZonaProvider(_zona)),
-            builder: (lista) => Card(
-              child: Column(
-                children: [for (final p in lista) _filaRecurso(context, p.recurso, p.estado, p.incidenciasAbiertas)],
-              ),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<String>(
+                  segments: [
+                    for (final z in zonas) ButtonSegment(value: z, label: Text('Zona $z')),
+                    const ButtonSegment(value: _salas, label: Text('Salas')),
+                  ],
+                  selected: {_zona},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (s) => setState(() => _zona = s.first),
+                ),
+                const SizedBox(height: 8),
+                const CajaInfo(
+                  texto: 'Desde el menú de cada recurso puedes bloquearlo o grabar su etiqueta NFC.',
+                  icono: Icons.contactless_outlined,
+                ),
+              ],
             ),
           ),
+        ),
+        if (_zona == _salas)
+          ...ref.watch(salasProvider).when(
+                loading: () => const [
+                  SliverToBoxAdapter(
+                    child: Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+                  ),
+                ],
+                error: (e, _) => [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    sliver: SliverToBoxAdapter(
+                      child: CajaInfo(texto: e.toString(), icono: Icons.error_outline, color: AppColors.rojoOcupado),
+                    ),
+                  ),
+                ],
+                data: (lista) => [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    sliver: SliverList.builder(
+                      itemCount: lista.length,
+                      itemBuilder: (context, i) {
+                        final s = lista[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: _filaRecurso(context, s.sala, s.estado, 0),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              )
+        else
+          ...ref.watch(puestosZonaProvider(_zona)).when(
+                loading: () => const [
+                  SliverToBoxAdapter(
+                    child: Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+                  ),
+                ],
+                error: (e, _) => [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    sliver: SliverToBoxAdapter(
+                      child: CajaInfo(texto: e.toString(), icono: Icons.error_outline, color: AppColors.rojoOcupado),
+                    ),
+                  ),
+                ],
+                data: (lista) => [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+                    sliver: SliverList.builder(
+                      itemCount: lista.length,
+                      itemBuilder: (context, i) {
+                        final p = lista[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          child: _filaRecurso(context, p.recurso, p.estado, p.incidenciasAbiertas),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
       ],
     );
   }
@@ -300,6 +363,7 @@ class _PuestosState extends ConsumerState<_Puestos> {
           ? 'Bloqueado hasta ${fechaHora(r.bloqueo!.fin)} · ${r.motivoBloqueo ?? ''}'
           : textoEstadoRecurso(estado)),
       trailing: PopupMenuButton<String>(
+        useRootNavigator: true,
         onSelected: (v) {
           switch (v) {
             case 'bloquear':
@@ -333,12 +397,23 @@ class _Incidencias extends ConsumerWidget {
     final lista = ref.watch(incidenciasAbiertasProvider);
     return Asincrono<List<IncidenciaVista>>(
       valor: lista,
-      builder: (l) => l.isEmpty
-          ? const Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas. ¡Todo en orden!')
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-              children: [for (final i in l) _FilaIncidencia(vista: i, completa: true)],
-            ),
+      builder: (l) => RefreshIndicator(
+        onRefresh: () async => ref.invalidate(incidenciasAbiertasProvider),
+        child: l.isEmpty
+            ? ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                children: const [
+                  Vacio(icono: Icons.check_circle_outline, texto: 'No hay incidencias abiertas. ¡Todo en orden!'),
+                ],
+              )
+            : ListView.builder(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
+                itemCount: l.length,
+                itemBuilder: (_, idx) => _FilaIncidencia(vista: l[idx], completa: true),
+              ),
+      ),
     );
   }
 }
@@ -385,9 +460,21 @@ class _FilaIncidencia extends ConsumerWidget {
               Text(i.descripcion),
             ],
             if (completa && i.fotoPath != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Row(children: [Icon(Icons.photo_outlined, size: 16), SizedBox(width: 4), Text('Con foto')]),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => _verFoto(context, ref, i.fotoPath!),
+                    icon: const Icon(Icons.photo_outlined, size: 16),
+                    label: const Text('Ver foto adjunta'),
+                  ),
+                ),
               ),
             const SizedBox(height: 10),
             Row(
@@ -416,6 +503,45 @@ class _FilaIncidencia extends ConsumerWidget {
   }
 }
 
+Future<void> _verFoto(BuildContext context, WidgetRef ref, String fotoPath) async {
+  final url = await ref.read(incidenciasRepositoryProvider).urlFoto(fotoPath);
+  if (!context.mounted) return;
+  if (url == null) {
+    mostrarMensaje(context, 'No se pudo cargar la foto de la incidencia.', error: true);
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Foto de la incidencia'),
+      content: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: url.startsWith('http')
+            ? Image.network(
+                url,
+                fit: BoxFit.contain,
+                loadingBuilder: (_, child, progreso) => progreso == null
+                    ? child
+                    : const SizedBox(height: 180, child: Center(child: CircularProgressIndicator())),
+                errorBuilder: (_, __, ___) => const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.broken_image_outlined, size: 40, color: AppColors.grisPizarra),
+                      SizedBox(height: 8),
+                      Text('No se pudo mostrar la imagen.'),
+                    ],
+                  ),
+                ),
+              )
+            : Image.file(File(url), fit: BoxFit.contain),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cerrar'))],
+    ),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Inventario: CU-23 GestionarInventario, CU-24 RegistrarIncidencia y revisión
 // de devoluciones (CU-22).
@@ -428,93 +554,124 @@ class _Inventario extends ConsumerWidget {
     final catalogo = ref.watch(catalogoProvider);
     final pendientes = ref.watch(devolucionesPendientesProvider).valueOrNull ?? const [];
     final repo = ref.read(materialRepositoryProvider);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
-      children: [
-        if (pendientes.isNotEmpty) ...[
-          const TituloSeccion('Devoluciones pendientes de revisión'),
-          for (final p in pendientes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Tarjeta(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('${p.recurso.nombre} (${p.recurso.codigo})', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    Text(
-                      '${p.usuario?.nombre ?? ''} · devuelto ${p.prestamo.devolucion == null ? '' : hhmm(p.prestamo.devolucion!)}'
-                      '${p.prestamo.conRetraso ? ' · CON RETRASO' : ''}',
-                      style: TextStyle(
-                          fontSize: 12.5, color: p.prestamo.conRetraso ? AppColors.rojoOcupado : AppColors.grisPizarra),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () async {
-                              final desc = await _pedirTexto(context, 'Describe los daños');
-                              if (desc == null || !context.mounted) return;
-                              await ejecutar(context,
-                                  () => repo.confirmarRevision(p.prestamo.id, conDanos: true, descripcion: desc),
-                                  exito: 'Registrado con daños: pasa a mantenimiento.');
-                            },
-                            child: const Text('Con daños'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () => ejecutar(context, () => repo.confirmarRevision(p.prestamo.id),
-                                exito: 'Devolución confirmada.'),
-                            child: const Text('Todo bien'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-        TituloSeccion(
-          'Inventario de préstamo',
-          accion: TextButton.icon(
-            onPressed: () => _alta(context, ref),
-            icon: const Icon(Icons.add),
-            label: const Text('Alta'),
-          ),
-        ),
-        Asincrono<List<MaterialVista>>(
-          valor: catalogo,
-          builder: (lista) => Card(
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          sliver: SliverToBoxAdapter(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final m in lista)
-                  ListTile(
-                    leading: Icon(iconoCategoria(m.recurso.categoria), color: AppColors.azulTinta),
-                    title: Text(m.recurso.nombre),
-                    subtitle: Text(m.recurso.codigo),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        chipMaterial(m.estado),
-                        PopupMenuButton<String>(
-                          onSelected: (v) => _accionMaterial(context, ref, m, v),
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(value: 'editar', child: Text('Modificar')),
-                            const PopupMenuItem(value: 'etiqueta', child: Text('Grabar etiqueta NFC nueva')),
-                            if (m.estado != EstadoMaterial.mantenimiento)
-                              const PopupMenuItem(value: 'incidencia', child: Text('Registrar incidencia')),
-                            const PopupMenuItem(value: 'baja', child: Text('Dar de baja')),
+                if (pendientes.isNotEmpty) ...[
+                  const TituloSeccion('Devoluciones pendientes de revisión'),
+                  for (final p in pendientes)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Tarjeta(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('${p.recurso.nombre} (${p.recurso.codigo})',
+                                style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(
+                              '${p.usuario?.nombre ?? ''} · devuelto ${p.prestamo.devolucion == null ? '' : hhmm(p.prestamo.devolucion!)}'
+                              '${p.prestamo.conRetraso ? ' · CON RETRASO' : ''}',
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: p.prestamo.conRetraso ? AppColors.rojoOcupado : AppColors.grisPizarra),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () async {
+                                      final desc = await _pedirTexto(context, 'Describe los daños');
+                                      if (desc == null || !context.mounted) return;
+                                      await ejecutar(context,
+                                          () => repo.confirmarRevision(p.prestamo.id, conDanos: true, descripcion: desc),
+                                          exito: 'Registrado con daños: pasa a mantenimiento.');
+                                    },
+                                    child: const Text('Con daños'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed: () => ejecutar(context, () => repo.confirmarRevision(p.prestamo.id),
+                                        exito: 'Devolución confirmada.'),
+                                    child: const Text('Todo bien'),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
+                ],
+                TituloSeccion(
+                  'Inventario de préstamo',
+                  accion: TextButton.icon(
+                    onPressed: () => _alta(context, ref),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Alta'),
                   ),
+                ),
               ],
             ),
           ),
+        ),
+        ...catalogo.when(
+          loading: () => const [
+            SliverToBoxAdapter(
+              child: Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+            ),
+          ],
+          error: (e, _) => [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+              sliver: SliverToBoxAdapter(
+                child: CajaInfo(texto: e.toString(), icono: Icons.error_outline, color: AppColors.rojoOcupado),
+              ),
+            ),
+          ],
+          data: (lista) => [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+              sliver: SliverList.builder(
+                itemCount: lista.length,
+                itemBuilder: (context, i) {
+                  final m = lista[i];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      leading: Icon(iconoCategoria(m.recurso.categoria), color: AppColors.azulTinta),
+                      title: Text(m.recurso.nombre),
+                      subtitle: Text(m.recurso.codigo),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          chipMaterial(m.estado),
+                          PopupMenuButton<String>(
+                            useRootNavigator: true,
+                            onSelected: (v) => _accionMaterial(context, ref, m, v),
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'editar', child: Text('Modificar')),
+                              const PopupMenuItem(value: 'etiqueta', child: Text('Grabar etiqueta NFC nueva')),
+                              if (m.estado != EstadoMaterial.mantenimiento)
+                                const PopupMenuItem(value: 'incidencia', child: Text('Registrar incidencia')),
+                              const PopupMenuItem(value: 'baja', child: Text('Dar de baja')),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ],
     );

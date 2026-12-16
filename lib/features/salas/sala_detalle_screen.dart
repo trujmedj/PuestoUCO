@@ -29,7 +29,7 @@ class SalaDetalleScreen extends ConsumerWidget {
         .where((m) => m.sala.id == salaId)
         .toList();
     final mia = mias.isEmpty ? null : mias.first;
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     final ajustes = ref.watch(ajustesActualesProvider);
 
     if (vista == null) {
@@ -71,6 +71,7 @@ class SalaDetalleScreen extends ConsumerWidget {
             FilledButton.icon(
               onPressed: () => showModalBottomSheet<void>(
                 context: context,
+                useRootNavigator: true,
                 isScrollControlled: true,
                 showDragHandle: true,
                 builder: (_) => SelectorFranja(recurso: sala),
@@ -79,7 +80,7 @@ class SalaDetalleScreen extends ConsumerWidget {
               label: const Text('Reservar esta sala'),
             ),
           ] else
-            _ReservaSala(vista: mia, ahora: ahora, ventanaQuorum: ajustes.ventanaQuorum),
+            _ReservaSala(vista: mia, ventanaQuorum: ajustes.ventanaQuorum),
         ],
       ),
     );
@@ -87,10 +88,9 @@ class SalaDetalleScreen extends ConsumerWidget {
 }
 
 class _ReservaSala extends ConsumerWidget {
-  const _ReservaSala({required this.vista, required this.ahora, required this.ventanaQuorum});
+  const _ReservaSala({required this.vista, required this.ventanaQuorum});
 
   final ReservaSalaVista vista;
-  final DateTime ahora;
   final Duration ventanaQuorum;
 
   @override
@@ -99,7 +99,6 @@ class _ReservaSala extends ConsumerWidget {
     final repo = ref.read(salasRepositoryProvider);
     final confirmada = r.estado == EstadoReserva.ocupado;
     final control = r.inicio.add(ventanaQuorum);
-    final antesDeEmpezar = ahora.isBefore(r.inicio);
 
     Future<void> invitar() async {
       final controlador = TextEditingController();
@@ -177,18 +176,7 @@ class _ReservaSala extends ConsumerWidget {
                     child: Text('llegadas necesarias\n(quórum ${r.quorum} de ${vista.miembros.length})',
                         style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
                   ),
-                  if (!confirmada)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(antesDeEmpezar ? 'Empieza en' : 'Se libera en',
-                            style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
-                        Text(
-                          cuentaAtras((antesDeEmpezar ? r.inicio : control).difference(ahora)),
-                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.ambarTexto),
-                        ),
-                      ],
-                    ),
+                  if (!confirmada) _CuentaAtrasSala(inicio: r.inicio, control: control),
                 ],
               ),
               const SizedBox(height: 10),
@@ -270,4 +258,28 @@ String _textoMiembro(MiembroGrupo m) {
   }
   if (m.organizador) return 'Organizador · sin llegar';
   return m.estado == EstadoMiembro.aceptado ? 'Invitación aceptada · sin llegar' : 'Invitado · sin responder';
+}
+
+class _CuentaAtrasSala extends ConsumerWidget {
+  const _CuentaAtrasSala({required this.inicio, required this.control});
+
+  final DateTime inicio;
+  final DateTime control;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final antesDeEmpezar = ahora.isBefore(inicio);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(antesDeEmpezar ? 'Empieza en' : 'Se libera en',
+            style: const TextStyle(fontSize: 12, color: AppColors.grisPizarra)),
+        Text(
+          cuentaAtras((antesDeEmpezar ? inicio : control).difference(ahora)),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18, color: AppColors.ambarTexto),
+        ),
+      ],
+    );
+  }
 }

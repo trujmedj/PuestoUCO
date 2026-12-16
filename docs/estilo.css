@@ -1,9 +1,12 @@
-:root { --verde: #006633; --texto: #1b1f1c; --suave: #5b6560; --fondo: #f3f6f4; }
+:root { --verde: #1B7F5A; --azul: #1F3A5F; --texto: #1b1f1c; --suave: #4A5563; --fondo: #F4F5F6; }
 * { box-sizing: border-box; }
 body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--texto); background: var(--fondo); }
 main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
-header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: 18px; }
-.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--verde); color: #fff; display: grid; place-items: center; font-weight: 800; }
+header { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; font-size: 20px; }
+.logo-img { width: 40px; height: 38px; display: block; flex-shrink: 0; }
+.marca { font-weight: 800; letter-spacing: -0.01em; }
+.marca-puesto { color: var(--azul); }
+.marca-uco { color: var(--verde); }
 .tarjeta { background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 h1 { font-size: 22px; line-height: 1.25; margin: 0 0 8px; }
 .boton { display: inline-block; margin-top: 12px; padding: 12px 18px; border: 0; border-radius: 12px; background: var(--verde); color: #fff; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }

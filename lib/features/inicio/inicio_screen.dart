@@ -17,7 +17,7 @@ class InicioScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final perfil = ref.watch(sesionProvider).valueOrNull;
     final resumen = ref.watch(resumenInicioProvider);
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     final noLeidos = resumen.valueOrNull?.avisosNoLeidos ?? 0;
 
     return Scaffold(

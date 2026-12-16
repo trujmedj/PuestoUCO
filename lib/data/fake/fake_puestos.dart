@@ -40,7 +40,7 @@ mixin _PuestosFake on _FakeBase {
 
   Future<Recurso> recurso(String recursoId) async => recursoOError(recursoId);
 
-  Future<List<Periodo>> periodosOcupados(String recursoId) async {
+  Future<List<Periodo>> periodosOcupados(String recursoId, {TipoRecurso? tipo}) async {
     final t = ahora();
     final limite = t.add(const Duration(hours: 48));
     final lista = reservas.values
@@ -60,6 +60,7 @@ mixin _PuestosFake on _FakeBase {
         final uid = usuarioActualId;
         final lista = reservas.values
             .where((r) => r.usuarioId == uid && !r.estado.activa)
+            .map((r) => r.copyWith(recursoNombre: recursos[r.recursoId]?.nombre))
             .toList()
           ..sort((a, b) => b.inicio.compareTo(a.inicio));
         return lista.take(50).toList();
@@ -76,15 +77,15 @@ mixin _PuestosFake on _FakeBase {
   // ---------------- Acciones ----------------
 
   /// reservar_puesto(): restricción de exclusión + índice una_reserva_activa.
-  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion) async {
+  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion, {bool ahora = false}) async {
     final yo = requerirSesion();
     await latencia();
-    final t = ahora();
+    final t = this.ahora();
     final puesto = recursoOError(recursoId);
     if (puesto.tipo != TipoRecurso.puesto) throw AppException.transicion;
     if (yo.penalizado(t)) throw AppException.penalizado;
-    final ini = inicio.isBefore(t) ? t : inicio;
-    comprobarDuracion(inicio, duracion);
+    final ini = ahora || inicio.isBefore(t) ? t : inicio;
+    comprobarDuracion(ini, duracion);
     final periodo = Periodo(ini, ini.add(duracion));
     comprobarHorario(periodo);
     comprobarBloqueo(puesto, periodo);
@@ -102,6 +103,39 @@ mixin _PuestosFake on _FakeBase {
     );
     reservas[r.id] = r;
     registrarEvento('reserva_creada', recursoId: recursoId, usuarioId: yo.id);
+    notificar();
+    return r;
+  }
+
+  /// ocupar_puesto(): reserva + check-in atómico en una sola transacción.
+  Future<Reserva> ocuparPuestoAhora(String recursoId, Duration duracion) async {
+    final yo = requerirSesion();
+    await latencia();
+    final t = ahora();
+    final puesto = recursoOError(recursoId);
+    if (puesto.tipo != TipoRecurso.puesto) throw AppException.transicion;
+    if (yo.penalizado(t)) throw AppException.penalizado;
+    if (reservaPuestoActivaDe(yo.id) != null) throw AppException.limiteReservas;
+    comprobarDuracion(t, duracion);
+    if (!ajustes.enRedUniversidad) throw AppException.fueraRed;
+    final periodo = Periodo(t, t.add(duracion));
+    comprobarHorario(periodo);
+    comprobarBloqueo(puesto, periodo);
+    comprobarSolape(recursoId, periodo);
+
+    final r = Reserva(
+      id: nuevoId('r'),
+      usuarioId: yo.id,
+      recursoId: recursoId,
+      tipo: TipoRecurso.puesto,
+      periodo: periodo,
+      estado: EstadoReserva.ocupado,
+      creada: t,
+      checkIn: t,
+    );
+    reservas[r.id] = r;
+    registrarEvento('reserva_creada', recursoId: recursoId, usuarioId: yo.id);
+    registrarEvento('check_in', recursoId: recursoId, usuarioId: yo.id);
     notificar();
     return r;
   }
@@ -290,4 +324,6 @@ mixin _PuestosFake on _FakeBase {
     registrarEvento('incidencia_resuelta', recursoId: i.recursoId);
     notificar();
   }
+
+  Future<String?> urlFoto(String fotoPath) async => fotoPath;
 }

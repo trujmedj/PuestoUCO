@@ -88,22 +88,27 @@ Recurso recursoDe(Map<String, dynamic> m) {
   );
 }
 
-Reserva reservaDe(Map<String, dynamic> m) => Reserva(
-      id: m['id'] as String,
-      usuarioId: texto(m['usuario_id']),
-      recursoId: m['recurso_id'] as String,
-      tipo: TipoRecurso.values.byName(m['tipo'] as String),
-      periodo: Periodo(fechaObligatoria(m['inicio']), fechaObligatoria(m['fin'])),
-      estado: EstadoReserva.values.byName(m['estado'] as String),
-      creada: fechaObligatoria(m['creada']),
-      checkIn: fecha(m['check_in']),
-      pausasUsadas: entero(m['pausas_usadas']),
-      pausaHasta: fecha(m['pausa_hasta']),
-      pausaPomodoro: m['pausa_pomodoro'] == true,
-      motivo: m['motivo'] == null ? null : MotivoLiberacion.values.byName(m['motivo'] as String),
-      quorum: entero(m['quorum']),
-      finReal: fecha(m['fin_real']),
-    );
+Reserva reservaDe(Map<String, dynamic> m) {
+  final rec = m['recurso'];
+  final nombreRecurso = rec is Map ? texto(rec['nombre']) : '';
+  return Reserva(
+    id: m['id'] as String,
+    usuarioId: texto(m['usuario_id']),
+    recursoId: m['recurso_id'] as String,
+    tipo: TipoRecurso.values.byName(m['tipo'] as String),
+    periodo: Periodo(fechaObligatoria(m['inicio']), fechaObligatoria(m['fin'])),
+    estado: EstadoReserva.values.byName(m['estado'] as String),
+    creada: fechaObligatoria(m['creada']),
+    checkIn: fecha(m['check_in']),
+    pausasUsadas: entero(m['pausas_usadas']),
+    pausaHasta: fecha(m['pausa_hasta']),
+    pausaPomodoro: m['pausa_pomodoro'] == true,
+    motivo: m['motivo'] == null ? null : MotivoLiberacion.values.byName(m['motivo'] as String),
+    quorum: entero(m['quorum']),
+    finReal: fecha(m['fin_real']),
+    recursoNombre: nombreRecurso.isEmpty ? null : nombreRecurso,
+  );
+}
 
 MiembroGrupo miembroDe(Map<String, dynamic> m) => MiembroGrupo(
       reservaId: m['reserva_id'] as String,

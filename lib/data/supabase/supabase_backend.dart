@@ -28,7 +28,11 @@ class SupabaseBackend implements Backend {
 
   Perfil? _perfil;
   Ajustes _ajustes = Ajustes.normales();
+  bool _recuperacionPendiente = false;
+  bool _enPrimerPlano = true;
+  bool _resumenRpcDisponible = true;
   final _sesion = StreamController<Perfil?>.broadcast();
+  final _recuperacion = StreamController<bool>.broadcast();
   final _cambios = StreamController<String>.broadcast();
   RealtimeChannel? _canal;
   StreamSubscription<AuthState>? _subAuth;
@@ -51,7 +55,12 @@ class SupabaseBackend implements Backend {
   Future<void> iniciar() async {
     _subAuth = db.auth.onAuthStateChange.listen((estado) async {
       if (estado.event == AuthChangeEvent.tokenRefreshed) return;
+      if (estado.event == AuthChangeEvent.passwordRecovery) {
+        _recuperacionPendiente = true;
+        _recuperacion.add(true);
+      }
       await _cargarPerfil();
+      await _cargarAjustes();
       _suscribirRealtime();
       _cambios.add('*');
     });
@@ -93,10 +102,19 @@ class SupabaseBackend implements Backend {
         event: PostgresChangeEvent.all,
         schema: 'public',
         table: t,
-        callback: (_) => _cambios.add(t),
+        callback: (_) {
+          if (_enPrimerPlano && !_cambios.isClosed) _cambios.add(t);
+        },
       );
     }
     _canal = canal..subscribe();
+  }
+
+  @override
+  void setEnPrimerPlano(bool activo) {
+    if (_enPrimerPlano == activo) return;
+    _enPrimerPlano = activo;
+    if (activo && !_cambios.isClosed) _cambios.add('*');
   }
 
   @override
@@ -105,12 +123,17 @@ class SupabaseBackend implements Backend {
     final c = _canal;
     if (c != null) db.removeChannel(c);
     _sesion.close();
+    _recuperacion.close();
     _cambios.close();
   }
 
   /// Stream que se recarga al conectarse, cuando cambia alguna de [tablas]
   /// (Realtime) y cada 30 segundos.
-  Stream<T> _vigilar<T>(Set<String> tablas, Future<T> Function() cargar) {
+  Stream<T> _vigilar<T>(
+    Set<String> tablas,
+    Future<T> Function() cargar, {
+    Duration debounce = const Duration(milliseconds: 250),
+  }) {
     late final StreamController<T> c;
     StreamSubscription<String>? sub;
     Timer? periodico;
@@ -143,9 +166,11 @@ class SupabaseBackend implements Backend {
         recargar();
         sub = _cambios.stream.where((t) => t == '*' || tablas.contains(t)).listen((_) {
           espera?.cancel();
-          espera = Timer(const Duration(milliseconds: 250), recargar);
+          espera = Timer(debounce, recargar);
         });
-        periodico = Timer.periodic(const Duration(seconds: 30), (_) => recargar());
+        periodico = Timer.periodic(const Duration(seconds: 30), (_) {
+          if (_enPrimerPlano) recargar();
+        });
       },
       onCancel: () async {
         espera?.cancel();
@@ -157,10 +182,11 @@ class SupabaseBackend implements Backend {
   }
 
   /// Llama a una función RPC y traduce sus errores.
-  Future<dynamic> _rpc(String funcion, [Map<String, dynamic>? params]) async {
+  /// Solo las RPC que modifican datos notifican a los streams ([notificar]).
+  Future<dynamic> _rpc(String funcion, [Map<String, dynamic>? params, bool notificar = true]) async {
     try {
       final r = await db.rpc(funcion, params: params);
-      _cambios.add('*'); // refresco inmediato, sin esperar a Realtime
+      if (notificar) _cambios.add('*'); // refresco inmediato, sin esperar a Realtime
       return r;
     } catch (e) {
       throw _traducir(e);
@@ -175,7 +201,15 @@ class SupabaseBackend implements Backend {
       final codigo = e.code ?? '';
       if (codigo == 'invalid_credentials' || m.contains('invalid login')) return AppException.credenciales;
       if (codigo == 'email_not_confirmed' || m.contains('not confirmed')) return AppException.noVerificada;
-      if (codigo == 'user_already_exists' || m.contains('already registered')) return AppException.correoEnUso;
+      if (codigo == 'user_already_exists' || codigo == 'email_exists' || m.contains('already registered')) {
+        return AppException.correoEnUso;
+      }
+      if (codigo == 'over_email_send_rate_limit' || codigo == 'over_request_rate_limit' || m.contains('rate limit')) {
+        return const AppException(
+          'LIMITE_CORREOS',
+          'Se ha superado el límite de envío de correos. Espera unos minutos e inténtalo de nuevo.',
+        );
+      }
       if (m.contains('database error')) return AppException.correoNoInstitucional;
       if (codigo == 'weak_password' || m.contains('password')) {
         return const AppException('CONTRASENA', 'La contraseña es demasiado débil (mínimo 8 caracteres).');
@@ -227,8 +261,31 @@ class SupabaseBackend implements Backend {
   Future<void> registrar(String nombre, String email, String contrasena) async {
     final correo = email.trim().toLowerCase();
     if (!AppConfig.esCorreoInstitucional(correo)) throw AppException.correoNoInstitucional;
+    // Comprobación previa en BD (rechaza tanto cuentas confirmadas como sin confirmar).
     try {
-      await db.auth.signUp(email: correo, password: contrasena, data: {'nombre': nombre.trim()});
+      final existe = await db.rpc('correo_registrado', params: {'p_email': correo});
+      if (existe == true) throw AppException.correoEnUso;
+    } on AppException {
+      rethrow;
+    } catch (_) {
+      // Si la migración aún no se ha aplicado, seguimos con la comprobación de signUp.
+    }
+    try {
+      final res = await db.auth.signUp(
+        email: correo,
+        password: contrasena,
+        data: {'nombre': nombre.trim()},
+        emailRedirectTo: AppConfig.urlAuth,
+      );
+      // Con confirmación activada, Supabase Auth devuelve 200 OK y identities vacía
+      // si el correo ya estaba registrado (anti-enumeración).
+      if (res.user != null && (res.user!.identities == null || res.user!.identities!.isEmpty)) {
+        throw AppException.correoEnUso;
+      }
+      if (res.session != null) {
+        await _cargarPerfil();
+        await _cargarAjustes();
+      }
     } catch (e) {
       throw _traducir(e);
     }
@@ -237,9 +294,78 @@ class SupabaseBackend implements Backend {
   @override
   Future<void> reenviarVerificacion(String email) async {
     try {
-      await db.auth.resend(type: OtpType.signup, email: email.trim().toLowerCase());
+      await db.auth.resend(
+        type: OtpType.signup,
+        email: email.trim().toLowerCase(),
+        emailRedirectTo: AppConfig.urlAuth,
+      );
     } catch (e) {
       throw _traducir(e);
+    }
+  }
+
+  @override
+  Future<void> recuperarContrasena(String email) async {
+    final correo = email.trim().toLowerCase();
+    if (!AppConfig.esCorreoInstitucional(correo)) throw AppException.correoNoInstitucional;
+    try {
+      await db.auth.resetPasswordForEmail(correo, redirectTo: AppConfig.urlAuth);
+    } catch (e) {
+      throw _traducir(e);
+    }
+  }
+
+  @override
+  Future<void> actualizarContrasena(String nuevaContrasena) async {
+    if (nuevaContrasena.length < 8) {
+      throw const AppException('CONTRASENA', 'La contraseña debe tener al menos 8 caracteres.');
+    }
+    try {
+      await db.auth.updateUser(UserAttributes(password: nuevaContrasena));
+      _recuperacionPendiente = false;
+      _recuperacion.add(false);
+    } catch (e) {
+      throw _traducir(e);
+    }
+  }
+
+  @override
+  bool get recuperacionPendiente => _recuperacionPendiente;
+
+  @override
+  Stream<bool> watchRecuperacionPendiente() async* {
+    yield _recuperacionPendiente;
+    yield* _recuperacion.stream;
+  }
+
+  @override
+  void limpiarRecuperacionPendiente() {
+    _recuperacionPendiente = false;
+    _recuperacion.add(false);
+  }
+
+  @override
+  Future<List<UsuarioDemo>> usuariosDemo() async {
+    try {
+      final filas = await _rpc('usuarios_demo', null, false) as List;
+      return filas.map((f) {
+        final m = Map<String, dynamic>.from(f as Map);
+        return UsuarioDemo(
+          nombre: texto(m['nombre']),
+          email: texto(m['email']),
+          rol: Rol.values.byName(texto(m['rol']).isEmpty ? 'estudiante' : m['rol'] as String),
+        );
+      }).toList();
+    } catch (_) {
+      // Respaldo con las cuentas iniciales si todavía no se ha aplicado la migración.
+      return const [
+        UsuarioDemo(nombre: 'Personal de Biblioteca', email: 'biblioteca@uco.es', rol: Rol.personal),
+        UsuarioDemo(nombre: 'Antonio Matas Muñoz', email: 'i22mamua@uco.es', rol: Rol.estudiante),
+        UsuarioDemo(nombre: 'Carlos Montero Hidalgo', email: 'i22mohic@uco.es', rol: Rol.estudiante),
+        UsuarioDemo(nombre: 'Jorge González Vidal', email: 'i82govij@uco.es', rol: Rol.estudiante),
+        UsuarioDemo(nombre: 'José Trujillo Medina', email: 'i22trmej@uco.es', rol: Rol.estudiante),
+        UsuarioDemo(nombre: 'Sergio Sampedro Guerrero', email: 'i22sagus@uco.es', rol: Rol.estudiante),
+      ];
     }
   }
 
@@ -297,45 +423,92 @@ class SupabaseBackend implements Backend {
   // Inicio
   // ===========================================================================
   @override
-  Stream<ResumenInicio> watchResumenInicio() =>
-      _vigilar({'recursos', 'objetos', 'sesiones_estudio', 'avisos', 'incidencias', 'prestamos'}, () async {
-        final uid = _uidOError();
-        final recursos = await db.from('recursos').select('tipo, estado, estado_material').eq('activo', true);
-        final objetos = await db.from('objetos').select('perdido').eq('dueno_id', uid);
-        final sesiones = await _misSesiones(uid);
-        final avisos = await db.from('avisos').select('id').eq('usuario_id', uid).eq('leido', false);
-        final incidencias = await db.from('incidencias').select('id').eq('estado', 'abierta');
-        var puestos = 0, salas = 0, material = 0;
-        for (final r in recursos) {
-          switch (r['tipo']) {
-            case 'puesto':
-              if (r['estado'] == 'libre') puestos++;
-            case 'sala':
-              if (r['estado'] == 'libre') salas++;
-            case 'material':
-              if (r['estado_material'] == 'disponible') material++;
+  Stream<ResumenInicio> watchResumenInicio() => _vigilar(
+        {'recursos', 'objetos', 'sesiones_estudio', 'avisos', 'incidencias'},
+        () async {
+          final uid = _uid;
+          if (uid == null) {
+            return const ResumenInicio(
+              puestosLibres: 0,
+              salasLibres: 0,
+              materialDisponible: 0,
+              misObjetos: 0,
+              objetosPerdidos: 0,
+              rachaDias: 0,
+              minutosSemana: 0,
+              avisosNoLeidos: 0,
+              incidenciasAbiertas: 0,
+            );
           }
-        }
-        final stats = calcularEstadisticas(sesiones, DateTime.now());
-        return ResumenInicio(
-          puestosLibres: puestos,
-          salasLibres: salas,
-          materialDisponible: material,
-          misObjetos: objetos.length,
-          objetosPerdidos: objetos.where((o) => o['perdido'] == true).length,
-          rachaDias: stats.rachaDias,
-          minutosSemana: stats.minutosSemana,
-          avisosNoLeidos: avisos.length,
-          incidenciasAbiertas: incidencias.length,
-        );
-      });
+          if (_resumenRpcDisponible) {
+            try {
+              final j = Map<String, dynamic>.from(await _rpc('resumen_inicio', null, false) as Map);
+              final sesiones = ((j['sesiones'] as List?) ?? const [])
+                  .map((s) => sesionDe(Map<String, dynamic>.from(s as Map)))
+                  .toList();
+              final stats = calcularEstadisticas(sesiones, DateTime.now());
+              return ResumenInicio(
+                puestosLibres: entero(j['puestos_libres']),
+                salasLibres: entero(j['salas_libres']),
+                materialDisponible: entero(j['material_disponible']),
+                misObjetos: entero(j['mis_objetos']),
+                objetosPerdidos: entero(j['objetos_perdidos']),
+                rachaDias: stats.rachaDias,
+                minutosSemana: stats.minutosSemana,
+                avisosNoLeidos: entero(j['avisos_no_leidos']),
+                incidenciasAbiertas: entero(j['incidencias_abiertas']),
+              );
+            } on AppException catch (e) {
+              if (!e.codigo.contains('resumen_inicio') && !e.mensaje.contains('resumen_inicio')) rethrow;
+              _resumenRpcDisponible = false;
+            }
+          }
+          final esPersonal = _perfil?.esPersonal ?? false;
+          final resultados = await Future.wait<dynamic>([
+            db.from('recursos').select('tipo, estado, estado_material').eq('activo', true),
+            db.from('objetos').select('perdido').eq('dueno_id', uid),
+            _misSesiones(uid),
+            db.from('avisos').select('id').eq('usuario_id', uid).eq('leido', false),
+            if (esPersonal) db.from('incidencias').select('id').eq('estado', 'abierta'),
+          ]);
+          final recursos = resultados[0] as List<dynamic>;
+          final objetos = resultados[1] as List<dynamic>;
+          final sesiones = resultados[2] as List<SesionEstudio>;
+          final avisos = resultados[3] as List<dynamic>;
+          final incidencias = esPersonal ? resultados[4] as List<dynamic> : const <dynamic>[];
+          var puestos = 0, salas = 0, material = 0;
+          for (final r in recursos) {
+            switch (r['tipo']) {
+              case 'puesto':
+                if (r['estado'] == 'libre') puestos++;
+              case 'sala':
+                if (r['estado'] == 'libre') salas++;
+              case 'material':
+                if (r['estado_material'] == 'disponible') material++;
+            }
+          }
+          final stats = calcularEstadisticas(sesiones, DateTime.now());
+          return ResumenInicio(
+            puestosLibres: puestos,
+            salasLibres: salas,
+            materialDisponible: material,
+            misObjetos: objetos.length,
+            objetosPerdidos: objetos.where((o) => o['perdido'] == true).length,
+            rachaDias: stats.rachaDias,
+            minutosSemana: stats.minutosSemana,
+            avisosNoLeidos: avisos.length,
+            incidenciasAbiertas: incidencias.length,
+          );
+        },
+        debounce: const Duration(milliseconds: 500),
+      );
 
   // ===========================================================================
   // Etiquetas (toque inteligente)
   // ===========================================================================
   @override
   Future<ContextoEtiqueta> contextoEtiqueta(String token) async {
-    final j = Map<String, dynamic>.from(await _rpc('contexto_etiqueta', {'p_token': token}) as Map);
+    final j = Map<String, dynamic>.from(await _rpc('contexto_etiqueta', {'p_token': token}, false) as Map);
     if (j['tipo'] == 'objeto') {
       return ContextoObjeto(
         token: token,
@@ -418,14 +591,13 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<List<PuestoVista>> watchPuestos(String zona) => _vigilar({'recursos', 'reservas'}, () async {
-        final filas = await db
-            .from('recursos')
-            .select()
-            .eq('tipo', 'puesto')
-            .eq('zona', zona)
-            .eq('activo', true)
-            .order('codigo');
-        final mia = await _miReservaPuesto();
+        if (_uid == null) return <PuestoVista>[];
+        final resultados = await Future.wait<dynamic>([
+          db.from('recursos').select().eq('tipo', 'puesto').eq('zona', zona).eq('activo', true).order('codigo'),
+          _miReservaPuesto(),
+        ]);
+        final filas = resultados[0] as List<Map<String, dynamic>>;
+        final mia = resultados[1] as Reserva?;
         final ahora = DateTime.now();
         return filas.map((f) {
           final r = recursoDe(f);
@@ -449,20 +621,45 @@ class SupabaseBackend implements Backend {
   }
 
   @override
-  Future<List<Periodo>> periodosOcupados(String recursoId) async {
-    final rec = await recurso(recursoId);
-    final filas = await _rpc('periodos_ocupados', {'p_tipo': rec.tipo.name, 'p_recurso': recursoId}) as List;
+  Future<List<Periodo>> periodosOcupados(String recursoId, {TipoRecurso? tipo}) async {
+    final t = tipo ?? (await recurso(recursoId)).tipo;
+    final filas = await _rpc('periodos_ocupados', {'p_tipo': t.name, 'p_recurso': recursoId}, false) as List;
     return filas.map((f) => periodoDe(Map<String, dynamic>.from(f as Map))).toList();
   }
 
   @override
-  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion) async {
+  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion, {bool ahora = false}) async {
     final r = await _rpc('reservar_puesto', {
       'p_recurso': recursoId,
-      'p_inicio': _iso(inicio),
+      'p_inicio': ahora ? null : _iso(inicio),
       'p_minutos': duracion.inMinutes,
     });
     return reservaDe(Map<String, dynamic>.from(r as Map));
+  }
+
+  @override
+  Future<Reserva> ocuparPuestoAhora(String recursoId, Duration duracion) async {
+    try {
+      final r = await _rpc('ocupar_puesto', {
+        'p_recurso': recursoId,
+        'p_minutos': duracion.inMinutes,
+      });
+      return reservaDe(Map<String, dynamic>.from(r as Map));
+    } on AppException catch (e) {
+      // Respaldo si aún no se ha aplicado la migración con ocupar_puesto:
+      // se usa p_inicio = null (reloj del servidor) para evitar desfases con el móvil.
+      if (!e.codigo.contains('ocupar_puesto')) rethrow;
+      final r = await reservarPuesto(recursoId, DateTime.now(), duracion, ahora: true);
+      try {
+        await hacerCheckIn(r.id);
+        return r.copyWith(estado: EstadoReserva.ocupado, checkIn: r.inicio);
+      } catch (_) {
+        try {
+          await liberar(r.id);
+        } catch (_) {}
+        rethrow;
+      }
+    }
   }
 
   @override
@@ -482,19 +679,25 @@ class SupabaseBackend implements Backend {
       _rpc('ampliar_reserva', {'p_reserva': reservaId, 'p_minutos': extra.inMinutes});
 
   @override
-  Future<int> pausasHoy() async => ((await _rpc('pausas_hoy')) as num?)?.toInt() ?? 0;
+  Future<int> pausasHoy() async => ((await _rpc('pausas_hoy', null, false)) as num?)?.toInt() ?? 0;
 
   @override
   Stream<List<Reserva>> watchHistorial() => _vigilar({'reservas'}, () async {
-        final uid = _uidOError();
-        final filas =
-            await db.from('reservas').select().eq('usuario_id', uid).order('inicio', ascending: false).limit(80);
+        final uid = _uid;
+        if (uid == null) return <Reserva>[];
+        final filas = await db
+            .from('reservas')
+            .select('*, recurso:recursos(nombre)')
+            .eq('usuario_id', uid)
+            .order('inicio', ascending: false)
+            .limit(80);
         return filas.map(reservaDe).where((r) => !r.estado.activa).take(50).toList();
       });
 
   @override
   Stream<List<Strike>> watchStrikes() => _vigilar({'strikes'}, () async {
-        final uid = _uidOError();
+        final uid = _uid;
+        if (uid == null) return <Strike>[];
         final desde = DateTime.now().subtract(_ajustes.ventanaNoShows);
         final filas = await db
             .from('strikes')
@@ -547,6 +750,7 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<List<IncidenciaVista>> watchIncidenciasAbiertas() => _vigilar({'incidencias', 'recursos'}, () async {
+        if (_uid == null) return <IncidenciaVista>[];
         final filas = await db
             .from('incidencias')
             .select('*, recurso:recursos(*)')
@@ -564,22 +768,40 @@ class SupabaseBackend implements Backend {
   @override
   Future<void> resolverIncidencia(String incidenciaId) => _rpc('resolver_incidencia', {'p_incidencia': incidenciaId});
 
+  @override
+  Future<String?> urlFoto(String fotoPath) async {
+    try {
+      return await db.storage.from('fotos').createSignedUrl(fotoPath, 3600);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ===========================================================================
   // Salas
   // ===========================================================================
   @override
   Stream<List<SalaVista>> watchSalas() => _vigilar({'recursos', 'reservas'}, () async {
-        final filas =
-            await db.from('recursos').select().eq('tipo', 'sala').eq('activo', true).order('codigo');
-        final periodos = await _rpc('periodos_ocupados', {'p_tipo': 'sala'}) as List;
+        if (_uid == null) return <SalaVista>[];
+        final resultados = await Future.wait<dynamic>([
+          db.from('recursos').select().eq('tipo', 'sala').eq('activo', true).order('codigo'),
+          _rpc('periodos_ocupados', {'p_tipo': 'sala'}, false),
+        ]);
+        final filas = resultados[0] as List<Map<String, dynamic>>;
+        final periodos = resultados[1] as List;
+        final porSala = <String, List<Periodo>>{};
+        for (final p in periodos) {
+          final m = Map<String, dynamic>.from(p as Map);
+          final id = m['recurso_id'] as String?;
+          if (id != null) (porSala[id] ??= []).add(periodoDe(m));
+        }
         return filas.map((f) {
           final r = recursoDe(f);
-          final ocupados = periodos
-              .map((p) => Map<String, dynamic>.from(p as Map))
-              .where((p) => p['recurso_id'] == r.id)
-              .map(periodoDe)
-              .toList();
-          return SalaVista(sala: r, estado: EstadoRecurso.values.byName(f['estado'] as String), ocupados: ocupados);
+          return SalaVista(
+            sala: r,
+            estado: EstadoRecurso.values.byName(f['estado'] as String),
+            ocupados: porSala[r.id] ?? const [],
+          );
         }).toList();
       });
 
@@ -656,19 +878,20 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<List<MaterialVista>> watchCatalogo() => _vigilar({'recursos', 'prestamos'}, () async {
-        final filas =
-            await db.from('recursos').select().eq('tipo', 'material').eq('activo', true).order('nombre');
-        final mios = await _misPrestamosVigentes();
+        if (_uid == null) return <MaterialVista>[];
+        final resultados = await Future.wait<dynamic>([
+          db.from('recursos').select().eq('tipo', 'material').eq('activo', true).order('nombre'),
+          _misPrestamosVigentes(),
+        ]);
+        final filas = resultados[0] as List<Map<String, dynamic>>;
+        final mios = resultados[1] as List<Prestamo>;
+        final porRecurso = {for (final p in mios) p.recursoId: p};
         return filas.map((f) {
           final r = recursoDe(f);
-          Prestamo? mio;
-          for (final p in mios) {
-            if (p.recursoId == r.id) mio = p;
-          }
           return MaterialVista(
             recurso: r,
             estado: EstadoMaterial.values.byName(f['estado_material'] as String),
-            miPrestamo: mio,
+            miPrestamo: porRecurso[r.id],
           );
         }).toList();
       });
@@ -704,6 +927,7 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<List<PrestamoVista>> watchDevolucionesPendientes() => _vigilar({'prestamos'}, () async {
+        if (_uid == null) return <PrestamoVista>[];
         final filas = await db
             .from('prestamos')
             .select('*, recurso:recursos(*), usuario:perfiles(*)')
@@ -765,12 +989,25 @@ class SupabaseBackend implements Backend {
           {'p_nombre': nombre, 'p_categoria': categoria, 'p_token': token, 'p_descripcion': descripcion});
 
   @override
+  Future<void> modificarObjeto(
+          String objetoId, {required String nombre, required String categoria, String descripcion = ''}) =>
+      _rpc('modificar_objeto',
+          {'p_objeto': objetoId, 'p_nombre': nombre, 'p_categoria': categoria, 'p_descripcion': descripcion});
+
+  @override
+  Future<void> vincularEtiquetaObjeto(String objetoId, String? token) =>
+      _rpc('vincular_etiqueta_objeto', {'p_objeto': objetoId, 'p_token': token});
+
+  @override
+  Future<void> eliminarObjeto(String objetoId) => _rpc('eliminar_objeto', {'p_objeto': objetoId});
+
+  @override
   Future<void> marcarPerdido(String objetoId, bool perdido) =>
       _rpc('marcar_perdido', {'p_objeto': objetoId, 'p_perdido': perdido});
 
   @override
   Future<FichaPublica?> fichaPublica(String token) async {
-    final r = await _rpc('ficha_publica', {'p_token': token});
+    final r = await _rpc('ficha_publica', {'p_token': token}, false);
     if (r == null) return null;
     return fichaDe(Map<String, dynamic>.from(r as Map));
   }
@@ -781,6 +1018,7 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<List<ObjetoEncontrado>> watchEncontrados() => _vigilar({'encontrados'}, () async {
+        if (_uid == null) return <ObjetoEncontrado>[];
         final filas =
             await db.from('encontrados').select().eq('entregado', false).order('fecha', ascending: false);
         return filas.map(encontradoDe).toList();
@@ -804,13 +1042,15 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<EstadisticasEstudio> watchEstadisticas() => _vigilar({'sesiones_estudio'}, () async {
-        final uid = _uidOError();
+        final uid = _uid;
+        if (uid == null) return calcularEstadisticas(const [], DateTime.now());
         return calcularEstadisticas(await _misSesiones(uid), DateTime.now());
       });
 
   @override
   Stream<List<EntradaRanking>> watchRanking() => _vigilar({'sesiones_estudio', 'perfiles'}, () async {
-        final filas = await _rpc('ranking_semanal') as List;
+        if (_uid == null) return <EntradaRanking>[];
+        final filas = await _rpc('ranking_semanal', null, false) as List;
         return filas.map((f) {
           final m = Map<String, dynamic>.from(f as Map);
           return EntradaRanking(
@@ -835,7 +1075,7 @@ class SupabaseBackend implements Backend {
 
   @override
   Future<RecomendacionesHora?> mejorHora() async {
-    final filas = await _rpc('ocupacion_historica') as List;
+    final filas = await _rpc('ocupacion_historica', null, false) as List;
     if (filas.isEmpty) return null;
     final ocupacion = <String, Map<int, double>>{};
     for (final f in filas) {
@@ -888,7 +1128,19 @@ class SupabaseBackend implements Backend {
 
   @override
   Stream<ResumenOcupacion> watchResumenOcupacion() => _vigilar({'recursos', 'incidencias'}, () async {
-        final j = Map<String, dynamic>.from(await _rpc('resumen_ocupacion') as Map);
+        if (_uid == null || !(_perfil?.esPersonal ?? false)) {
+          return const ResumenOcupacion(
+            ocupacionEfectiva: 0,
+            tasaNoShow: 0,
+            conversion: 0,
+            abandonoPausas: 0,
+            ocupacionActualPorZona: {},
+            ocupacionPorFranja: {},
+            incidenciasAbiertas: 0,
+            reservasAnalizadas: 0,
+          );
+        }
+        final j = Map<String, dynamic>.from(await _rpc('resumen_ocupacion', null, false) as Map);
         double d(Object? v) => (v as num?)?.toDouble() ?? 0;
         final zonas = Map<String, dynamic>.from((j['ocupacion_actual_por_zona'] as Map?) ?? const {});
         final franjas = Map<String, dynamic>.from((j['ocupacion_por_franja'] as Map?) ?? const {});

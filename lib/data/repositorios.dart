@@ -19,6 +19,12 @@ abstract interface class AuthRepository {
   Future<void> iniciarSesion(String email, String contrasena);
   Future<void> registrar(String nombre, String email, String contrasena);
   Future<void> reenviarVerificacion(String email);
+  Future<void> recuperarContrasena(String email);
+  Future<void> actualizarContrasena(String nuevaContrasena);
+  bool get recuperacionPendiente;
+  Stream<bool> watchRecuperacionPendiente();
+  void limpiarRecuperacionPendiente();
+  Future<List<UsuarioDemo>> usuariosDemo();
   Future<void> cerrarSesion();
   Future<void> setRankingVisible(bool visible);
 
@@ -57,8 +63,12 @@ abstract interface class PuestosRepository {
   Future<Recurso> recurso(String recursoId);
 
   /// Periodos ya reservados del recurso en las próximas 48 h.
-  Future<List<Periodo>> periodosOcupados(String recursoId);
-  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion);
+  Future<List<Periodo>> periodosOcupados(String recursoId, {TipoRecurso? tipo});
+  Future<Reserva> reservarPuesto(String recursoId, DateTime inicio, Duration duracion, {bool ahora = false});
+
+  /// Reserva in situ (al escanear un puesto libre): reserva desde ahora y hace
+  /// check-in en una única transacción en el servidor.
+  Future<Reserva> ocuparPuestoAhora(String recursoId, Duration duracion);
   Future<void> hacerCheckIn(String reservaId);
   Future<void> pausar(String reservaId);
   Future<void> reanudar(String reservaId);
@@ -80,6 +90,7 @@ abstract interface class IncidenciasRepository {
   Future<List<Incidencia>> incidenciasAbiertas(String recursoId);
   Stream<List<IncidenciaVista>> watchIncidenciasAbiertas();
   Future<void> resolverIncidencia(String incidenciaId);
+  Future<String?> urlFoto(String fotoPath);
 }
 
 abstract interface class SalasRepository {
@@ -117,6 +128,11 @@ abstract interface class ObjetosRepository {
   /// [token] es null si el objeto se registra sin etiqueta.
   Future<void> registrarObjeto(
       {required String nombre, required String categoria, String? token, String descripcion = ''});
+  Future<void> modificarObjeto(
+      String objetoId, {required String nombre, required String categoria, String descripcion = ''});
+  /// Sustituye la pegatina del objeto por [token], o la desvincula si es null/vacío.
+  Future<void> vincularEtiquetaObjeto(String objetoId, String? token);
+  Future<void> eliminarObjeto(String objetoId);
   Future<void> marcarPerdido(String objetoId, bool perdido);
 
   /// Ficha pública mínima (función RPC pública, sin sesión).
@@ -175,6 +191,9 @@ abstract interface class Backend
         GestionRepository {
   /// Reloj con el que la app pinta las cuentas atrás.
   DateTime Function() get reloj;
+
+  /// Pausa o reanuda el refresco periódico cuando la app pasa a segundo plano.
+  void setEnPrimerPlano(bool activo);
 
   void dispose();
 }

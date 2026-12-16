@@ -16,7 +16,7 @@ class SalasScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final salas = ref.watch(salasProvider);
     final mias = ref.watch(misReservasSalaProvider).valueOrNull ?? const [];
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final ahora = ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now();
     return Scaffold(
       appBar: const BarraPuesto(titulo: 'Salas de grupo', subtitulo: 'Planta 1 · reserva con tu grupo'),
       body: Asincrono<List<SalaVista>>(

@@ -32,6 +32,10 @@ class AppConfig {
   static String urlInvitacion(String reservaId) =>
       'https://$hostEtiquetas$prefijoPages/inv/?r=$reservaId';
 
+  /// Página de retorno para verificación de correo y recuperación de contraseña
+  /// (configurar también en Supabase Auth → URL Configuration → Redirect URLs).
+  static String get urlAuth => 'https://$hostEtiquetas$prefijoPages/auth/';
+
   static bool esCorreoInstitucional(String correo) {
     final c = correo.trim().toLowerCase();
     return c.endsWith('@$dominioInstitucional') && c.indexOf('@') > 0;

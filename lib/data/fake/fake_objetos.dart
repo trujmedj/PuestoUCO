@@ -32,6 +32,60 @@ mixin _ObjetosFake on _FakeBase {
     notificar();
   }
 
+  Future<void> modificarObjeto(
+      String objetoId, {required String nombre, required String categoria, String descripcion = ''}) async {
+    final yo = requerirSesion();
+    await latencia();
+    if (nombre.trim().isEmpty) throw const AppException('NOMBRE', 'Indica un nombre para el objeto.');
+    final o = objetos[objetoId];
+    if (o == null || o.duenoId != yo.id) throw AppException.noEsTuya;
+    if (o.perdido) {
+      throw const AppException(
+          'OBJETO_PERDIDO', 'No puedes modificar ni eliminar un objeto marcado como perdido. Márcalo primero como recuperado.');
+    }
+    objetos[o.id] = o.copyWith(
+      nombre: nombre.trim(),
+      categoria: categoria.trim().isEmpty ? 'otro' : categoria,
+      descripcion: descripcion.trim(),
+    );
+    registrarEvento('objeto_modificado');
+    notificar();
+  }
+
+  Future<void> vincularEtiquetaObjeto(String objetoId, String? token) async {
+    final yo = requerirSesion();
+    await latencia();
+    final o = objetos[objetoId];
+    if (o == null || o.duenoId != yo.id) throw AppException.noEsTuya;
+    if (o.perdido) {
+      throw const AppException(
+          'OBJETO_PERDIDO', 'No puedes modificar ni eliminar un objeto marcado como perdido. Márcalo primero como recuperado.');
+    }
+    final t = token?.trim() ?? '';
+    if (t.isNotEmpty) {
+      final enUso = recursos.values.any((r) => r.token == t) ||
+          objetos.values.any((otro) => otro.id != o.id && otro.token == t);
+      if (enUso) throw AppException.etiquetaEnUso;
+    }
+    objetos[o.id] = o.copyWith(token: t);
+    registrarEvento(t.isEmpty ? 'objeto_etiqueta_eliminada' : 'objeto_etiqueta_vinculada');
+    notificar();
+  }
+
+  Future<void> eliminarObjeto(String objetoId) async {
+    final yo = requerirSesion();
+    await latencia();
+    final o = objetos[objetoId];
+    if (o == null || o.duenoId != yo.id) throw AppException.noEsTuya;
+    if (o.perdido) {
+      throw const AppException(
+          'OBJETO_PERDIDO', 'No puedes modificar ni eliminar un objeto marcado como perdido. Márcalo primero como recuperado.');
+    }
+    objetos.remove(o.id);
+    registrarEvento('objeto_eliminado');
+    notificar();
+  }
+
   Future<void> marcarPerdido(String objetoId, bool perdido) async {
     final yo = requerirSesion();
     await latencia();

@@ -4,17 +4,36 @@ part of 'fake_backend.dart';
 /// funciones auxiliares de PostgreSQL y la tarea procesar_vencimientos()).
 class _FakeBase {
   _FakeBase({DateTime Function()? reloj, bool temporizador = true})
-      : reloj = reloj ?? DateTime.now {
-    if (temporizador) {
-      _timer = Timer.periodic(const Duration(seconds: 5), (_) {
-        procesarVencimientos();
-        notificar(); // refresca estados que dependen de la hora
-      });
-    }
+      : reloj = reloj ?? DateTime.now,
+        _usarTemporizador = temporizador {
+    if (_usarTemporizador) _iniciarTemporizador();
   }
 
   final DateTime Function() reloj;
+  final bool _usarTemporizador;
   Timer? _timer;
+
+  void _iniciarTemporizador() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      procesarVencimientos();
+      notificar(); // refresca estados que dependen de la hora
+    });
+  }
+
+  void setEnPrimerPlano(bool activo) {
+    if (!_usarTemporizador) return;
+    if (activo) {
+      if (_timer == null) {
+        procesarVencimientos();
+        notificar();
+        _iniciarTemporizador();
+      }
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
   final StreamController<void> _cambios = StreamController<void>.broadcast();
   final Random _rnd = Random(7);
   int _secuencia = 1000;

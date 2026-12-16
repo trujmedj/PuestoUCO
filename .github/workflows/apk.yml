@@ -34,6 +34,10 @@ jobs:
       - run: flutter pub get
       - run: flutter build apk --release
       - run: cp build/app/outputs/flutter-apk/app-release.apk PuestoUCO.apk
+      - run: flutter build apk --release --split-per-abi
+      - run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk PuestoUCO-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk PuestoUCO-armeabi-v7a.apk
       - name: Mover la etiqueta «ultima» a este commit
         run: |
           git tag -f ultima
@@ -46,6 +50,11 @@ jobs:
           body: |
             APK compilado automáticamente desde `${{ github.sha }}`.
             Para instalarlo en Android hay que permitir «instalar apps de origen desconocido».
-          files: PuestoUCO.apk
+            - `PuestoUCO.apk`: versión universal (compatible con todos los dispositivos).
+            - `PuestoUCO-arm64-v8a.apk`: versión ligera (~60 % menos tamaño) para móviles Android modernos de 64 bits.
+          files: |
+            PuestoUCO.apk
+            PuestoUCO-arm64-v8a.apk
+            PuestoUCO-armeabi-v7a.apk
           make_latest: true
           overwrite_files: true

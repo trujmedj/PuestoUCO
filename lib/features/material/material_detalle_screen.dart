@@ -22,7 +22,11 @@ class MaterialDetalleScreen extends ConsumerWidget {
       if (x.recurso.id == recursoId) m = x;
     }
     final ajustes = ref.watch(ajustesActualesProvider);
-    final ahora = ref.watch(ticProvider).valueOrNull ?? DateTime.now();
+    final necesitaCuentaAtras = m?.miPrestamo != null &&
+        (m!.miPrestamo!.estado == EstadoPrestamo.reservado || m.miPrestamo!.estado == EstadoPrestamo.activo);
+    final ahora = necesitaCuentaAtras
+        ? (ref.watch(ticProvider).valueOrNull ?? DateTime.now())
+        : (ref.watch(ticMinutoProvider).valueOrNull ?? DateTime.now());
     final repo = ref.read(materialRepositoryProvider);
 
     if (m == null) {

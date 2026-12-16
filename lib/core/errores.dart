@@ -77,17 +77,30 @@ class AppException implements Exception {
     'CIERRE': 'No se puede ampliar más allá del cierre de la biblioteca.',
     'HORARIO': 'La hora de apertura tiene que ser anterior a la de cierre.',
     'TOKEN': 'El identificador de la etiqueta no es válido.',
+    'OBJETO_PERDIDO': 'No puedes modificar ni eliminar un objeto marcado como perdido. Márcalo primero como recuperado.',
+  };
+
+  static const _detallesHttpGenericos = <String>{
+    'bad request',
+    'unauthorized',
+    'forbidden',
+    'not found',
+    'conflict',
+    'unprocessable entity',
+    'internal server error',
   };
 
   /// Traduce el código que devuelve una función RPC (raise exception 'CODIGO').
-  /// Si el servidor manda un detalle, se usa como mensaje.
+  /// Si el servidor manda un detalle real (no el texto genérico del estado HTTP
+  /// de PostgREST, como «Bad Request»), se usa como mensaje.
   static AppException desdeCodigo(String codigo, [String? detalle]) {
     final c = codigo.trim();
-    final tieneDetalle = detalle != null && detalle.trim().isNotEmpty;
+    final limpio = detalle?.trim() ?? '';
+    final tieneDetalle = limpio.isNotEmpty && !_detallesHttpGenericos.contains(limpio.toLowerCase());
     for (final e in _conocidos) {
-      if (e.codigo == c) return tieneDetalle ? AppException(c, detalle.trim()) : e;
+      if (e.codigo == c) return tieneDetalle ? AppException(c, limpio) : e;
     }
-    if (tieneDetalle) return AppException(c, detalle.trim());
+    if (tieneDetalle) return AppException(c, limpio);
     final texto = _otros[c];
     if (texto != null) return AppException(c, texto);
     return AppException(c, 'No se ha podido completar la acción ($c).');
