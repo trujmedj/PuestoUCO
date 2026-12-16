@@ -210,6 +210,13 @@ final incidenciasAbiertasProvider = StreamProvider.autoDispose<List<IncidenciaVi
   return ref.watch(incidenciasRepositoryProvider).watchIncidenciasAbiertas();
 });
 
+/// Incidencias abiertas de un recurso concreto, para mostrar su detalle en el
+/// mapa y al escanear la etiqueta (las ven estudiantes y personal).
+final incidenciasRecursoProvider = FutureProvider.autoDispose.family<List<Incidencia>, String>((ref, recursoId) {
+  ref.watch(_uidSesionProvider);
+  return ref.watch(incidenciasRepositoryProvider).incidenciasAbiertas(recursoId);
+});
+
 final resumenOcupacionProvider = StreamProvider.autoDispose<ResumenOcupacion>((ref) {
   ref.watch(_uidSesionProvider);
   return ref.watch(gestionRepositoryProvider).watchResumenOcupacion();
