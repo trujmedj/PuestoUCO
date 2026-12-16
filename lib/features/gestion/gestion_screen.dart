@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +10,7 @@ import '../../domain/modelos.dart';
 import '../../domain/textos.dart';
 import '../../providers.dart';
 import '../../ui/widgets/comunes.dart';
+import '../../ui/widgets/incidencias_recurso.dart';
 import '../objetos/mis_objetos_screen.dart' show grabarEtiqueta;
 import 'bloquear_dialogo.dart';
 import 'etiqueta_recurso.dart';
@@ -543,7 +542,7 @@ class _FilaIncidencia extends ConsumerWidget {
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    onPressed: () => _verFoto(context, ref, i.fotoPath!),
+                    onPressed: () => verFotoIncidencia(context, ref, i.fotoPath!),
                     icon: const Icon(Icons.photo_outlined, size: 16),
                     label: const Text('Ver foto adjunta'),
                   ),
@@ -577,45 +576,6 @@ class _FilaIncidencia extends ConsumerWidget {
       ),
     );
   }
-}
-
-Future<void> _verFoto(BuildContext context, WidgetRef ref, String fotoPath) async {
-  final url = await ref.read(incidenciasRepositoryProvider).urlFoto(fotoPath);
-  if (!context.mounted) return;
-  if (url == null) {
-    mostrarMensaje(context, 'No se pudo cargar la foto de la incidencia.', error: true);
-    return;
-  }
-  await showDialog<void>(
-    context: context,
-    builder: (c) => AlertDialog(
-      title: const Text('Foto de la incidencia'),
-      content: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: url.startsWith('http')
-            ? Image.network(
-                url,
-                fit: BoxFit.contain,
-                loadingBuilder: (_, child, progreso) => progreso == null
-                    ? child
-                    : const SizedBox(height: 180, child: Center(child: CircularProgressIndicator())),
-                errorBuilder: (_, __, ___) => const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.broken_image_outlined, size: 40, color: AppColors.grisPizarra),
-                      SizedBox(height: 8),
-                      Text('No se pudo mostrar la imagen.'),
-                    ],
-                  ),
-                ),
-              )
-            : Image.file(File(url), fit: BoxFit.contain),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cerrar'))],
-    ),
-  );
 }
 
 // ---------------------------------------------------------------------------

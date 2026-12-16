@@ -10,6 +10,7 @@ import '../../domain/textos.dart';
 import '../../domain/toque_inteligente.dart';
 import '../../providers.dart';
 import '../../ui/widgets/comunes.dart';
+import '../../ui/widgets/incidencias_recurso.dart';
 import '../puestos/reservar_puesto_sheet.dart';
 
 /// Pantalla tras leer una etiqueta: toque inteligente (mockup 5). Es también
@@ -235,11 +236,7 @@ class _EtiquetaScreenState extends ConsumerState<EtiquetaScreen> {
         ),
         if (incidencias > 0) ...[
           const SizedBox(height: 8),
-          CajaInfo(
-            texto: 'Hay $incidencias incidencia(s) abierta(s) en este recurso.',
-            icono: Icons.warning_amber_rounded,
-            color: AppColors.ambarAviso,
-          ),
+          IncidenciasRecurso(recursoId: (c as ContextoRecurso).recurso.id, total: incidencias),
         ],
         const SizedBox(height: 24),
         if (d.sugerida != null)

@@ -8,6 +8,7 @@ import '../../domain/modelos.dart';
 import '../../domain/textos.dart';
 import '../../providers.dart';
 import '../../ui/widgets/comunes.dart';
+import '../../ui/widgets/incidencias_recurso.dart';
 import '../gestion/bloquear_dialogo.dart';
 import 'reservar_puesto_sheet.dart';
 
@@ -163,6 +164,7 @@ class _MapaScreenState extends ConsumerState<MapaScreen> {
     showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (c) => _DetallePuesto(puesto: p, esPersonal: esPersonal, contextoPadre: context),
     );
@@ -245,7 +247,10 @@ class _DetallePuesto extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final r = puesto.recurso;
-    return Padding(
+    // Con varias incidencias la ficha puede no caber: se deja desplazar.
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -272,11 +277,7 @@ class _DetallePuesto extends ConsumerWidget {
           ],
           if (puesto.incidenciasAbiertas > 0) ...[
             const SizedBox(height: 10),
-            CajaInfo(
-              texto: 'Tiene ${puesto.incidenciasAbiertas} incidencia(s) abierta(s).',
-              icono: Icons.warning_amber_rounded,
-              color: AppColors.ambarAviso,
-            ),
+            IncidenciasRecurso(recursoId: r.id, total: puesto.incidenciasAbiertas),
           ],
           const SizedBox(height: 16),
           if (esPersonal) ...[
@@ -320,6 +321,7 @@ class _DetallePuesto extends ConsumerWidget {
             label: const Text('Reportar incidencia'),
           ),
         ],
+      ),
       ),
     );
   }
