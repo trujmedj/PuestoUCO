@@ -195,7 +195,9 @@ class SupabaseBackend implements Backend {
 
   Object _traducir(Object e) {
     if (e is AppException) return e;
-    if (e is PostgrestException) return AppException.desdeCodigo(e.message, e.details?.toString());
+    if (e is PostgrestException) {
+      return AppException.desdePostgrest(codigo: e.code, mensaje: e.message, detalle: e.details?.toString());
+    }
     if (e is AuthException) {
       final m = e.message.toLowerCase();
       final codigo = e.code ?? '';
@@ -459,7 +461,8 @@ class SupabaseBackend implements Backend {
                 incidenciasAbiertas: entero(j['incidencias_abiertas']),
               );
             } on AppException catch (e) {
-              if (!e.codigo.contains('resumen_inicio') && !e.mensaje.contains('resumen_inicio')) rethrow;
+              // Si la RPC aún no existe en la base de datos se usa el cálculo en cliente.
+              if (e.codigo != AppException.funcionNoDisponible.codigo) rethrow;
               _resumenRpcDisponible = false;
             }
           }
@@ -648,7 +651,7 @@ class SupabaseBackend implements Backend {
     } on AppException catch (e) {
       // Respaldo si aún no se ha aplicado la migración con ocupar_puesto:
       // se usa p_inicio = null (reloj del servidor) para evitar desfases con el móvil.
-      if (!e.codigo.contains('ocupar_puesto')) rethrow;
+      if (e.codigo != AppException.funcionNoDisponible.codigo) rethrow;
       final r = await reservarPuesto(recursoId, DateTime.now(), duracion, ahora: true);
       try {
         await hacerCheckIn(r.id);
