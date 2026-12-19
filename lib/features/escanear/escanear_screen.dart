@@ -18,7 +18,8 @@ class EscanearScreen extends ConsumerStatefulWidget {
   ConsumerState<EscanearScreen> createState() => _EscanearScreenState();
 }
 
-class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTickerProviderStateMixin {
+class _EscanearScreenState extends ConsumerState<EscanearScreen>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _pulso =
       AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
   late final NfcService _nfc = ref.read(nfcServiceProvider);
@@ -29,7 +30,15 @@ class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTick
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _iniciar();
+  }
+
+  /// Si el NFC estaba apagado y el usuario lo enciende en Ajustes, al volver
+  /// a la app la pantalla empieza a leer sin tener que salir y entrar.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _hayNfc == false && _activo) _iniciar();
   }
 
   Future<void> _iniciar() async {
@@ -115,6 +124,7 @@ class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTick
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _activo = false;
     _nfc.cancelar();
     _pulso.dispose();
@@ -124,11 +134,12 @@ class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTick
   @override
   Widget build(BuildContext context) {
     final demo = ref.watch(ajustesActualesProvider).modoDemo;
-    final mostrarSimulador = kDebugMode || demo || _hayNfc == false;
+    final sinNfc = _hayNfc == false;
+    final mostrarSimulador = kDebugMode || demo || sinNfc;
     return Scaffold(
       appBar: BarraPuesto(
         titulo: 'Escanear etiqueta',
-        subtitulo: 'Acerca el móvil a la pegatina',
+        subtitulo: sinNfc ? 'Usa el código QR de la etiqueta' : 'Acerca el móvil a la pegatina',
         acciones: [IconButton(onPressed: () => context.pop(), icon: const Icon(Icons.close), tooltip: 'Cerrar')],
       ),
       body: SafeArea(
@@ -140,30 +151,46 @@ class _EscanearScreenState extends ConsumerState<EscanearScreen> with SingleTick
               SizedBox(
                 width: 220,
                 height: 220,
-                child: AnimatedBuilder(
-                  animation: _pulso,
-                  builder: (context, _) => CustomPaint(painter: _Ondas(_pulso.value)),
-                ),
+                // Sin NFC no tiene sentido animar las ondas de «acerca el móvil»:
+                // se enseña el icono del QR, que es lo que hay que usar.
+                child: sinNfc
+                    ? const DecoratedBox(
+                        decoration: BoxDecoration(color: AppColors.verdeCampus, shape: BoxShape.circle),
+                        child: Icon(Icons.qr_code_2, size: 120, color: Colors.white),
+                      )
+                    : AnimatedBuilder(
+                        animation: _pulso,
+                        builder: (context, _) => CustomPaint(painter: _Ondas(_pulso.value)),
+                      ),
               ),
               const SizedBox(height: 24),
               Text(
-                _hayNfc == false ? 'Este móvil no tiene NFC' : 'Acerca el móvil a la etiqueta',
+                sinNfc ? 'NFC no disponible' : 'Acerca el móvil a la etiqueta',
                 style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.azulTinta),
               ),
               const SizedBox(height: 6),
               Text(
-                _hayNfc == false
-                    ? 'Usa el código QR que hay junto a cada etiqueta.'
+                sinNfc
+                    ? 'Este móvil no tiene NFC o lo tiene desactivado.\n'
+                        'Escanea el código QR que hay junto a cada etiqueta.'
                     : 'Funciona con la pantalla encendida.\nPuesto, sala, material u objeto: un toque.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: AppColors.grisPizarra),
               ),
               const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: _abrirQr,
-                icon: const Icon(Icons.qr_code_scanner),
-                label: Text(_hayNfc == false ? 'Escanear código QR' : '¿Sin NFC? Escanear código QR'),
-              ),
+              // Sin NFC el QR es la única forma de leer la etiqueta: botón principal.
+              if (sinNfc)
+                FilledButton.icon(
+                  onPressed: _abrirQr,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('Escanear código QR'),
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: _abrirQr,
+                  icon: const Icon(Icons.qr_code_scanner),
+                  label: const Text('¿Sin NFC? Escanear código QR'),
+                ),
               if (mostrarSimulador) ...[
                 const SizedBox(height: 10),
                 TextButton.icon(

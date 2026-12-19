@@ -12,17 +12,57 @@ class QrScreen extends StatefulWidget {
   State<QrScreen> createState() => _QrScreenState();
 }
 
-class _QrScreenState extends State<QrScreen> {
+class _QrScreenState extends State<QrScreen> with WidgetsBindingObserver {
   final MobileScannerController _controlador = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],
   );
   bool _hecho = false;
+  bool _reintentando = false;
+  bool _estuvoOculta = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controlador.dispose();
     super.dispose();
+  }
+
+  /// Si la cámara falló por falta de permiso y el usuario lo concede en
+  /// Ajustes, al volver se abre sola: el paquete no reintenta en ese caso.
+  /// El diálogo de permiso del sistema no oculta la app (solo la deja
+  /// inactiva), así que denegarlo no provoca otra petición inmediata.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        _estuvoOculta = true;
+      case AppLifecycleState.resumed:
+        final volviaDeFuera = _estuvoOculta;
+        _estuvoOculta = false;
+        if (volviaDeFuera && _controlador.value.error != null) _reintentar();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  Future<void> _reintentar() async {
+    if (_reintentando) return;
+    _reintentando = true;
+    try {
+      await _controlador.stop();
+      await _controlador.start();
+    } finally {
+      _reintentando = false;
+    }
   }
 
   void _detectado(BarcodeCapture captura) {
@@ -41,50 +81,64 @@ class _QrScreenState extends State<QrScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const BarraPuesto(titulo: 'Escanear código QR', subtitulo: 'Enfoca el QR junto a la etiqueta'),
-      body: Stack(
-        children: [
-          MobileScanner(
-            controller: _controlador,
-            onDetect: _detectado,
-            // En las versiones de release el paquete enseña siempre «An unexpected
-            // error occurred»; aquí se muestra la causa real y cómo resolverla.
-            errorBuilder: (context, error, _) => _ErrorCamara(
-              error: error,
-              reintentar: () async {
-                await _controlador.stop();
-                await _controlador.start();
-              },
-            ),
-          ),
-          Center(
-            child: Container(
-              width: 240,
-              height: 240,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.white, width: 3),
-                borderRadius: BorderRadius.circular(18),
-              ),
-            ),
-          ),
-          const Positioned(
-            left: 24,
-            right: 24,
-            bottom: 40,
-            child: Card(
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('El QR pasa los mismos controles que el NFC: sesión iniciada y red de la universidad.'),
-              ),
-            ),
-          ),
-        ],
+      body: MobileScanner(
+        controller: _controlador,
+        onDetect: _detectado,
+        // En las versiones de release el paquete enseña siempre «An unexpected
+        // error occurred»; aquí se muestra la causa real y cómo resolverla.
+        errorBuilder: (context, error, _) => ErrorCamaraQr(error: error, reintentar: _reintentar),
+        // El marco y el aviso van en el overlay del escáner: así solo se pintan
+        // con la cámara en marcha y no tapan (ni bloquean) la pantalla de error.
+        overlayBuilder: (context, limites) => _GuiaEnfoque(tamano: limites.biggest),
       ),
     );
   }
 }
 
-class _ErrorCamara extends StatelessWidget {
-  const _ErrorCamara({required this.error, required this.reintentar});
+/// Marco de enfoque y aviso que se superponen a la imagen de la cámara.
+class _GuiaEnfoque extends StatelessWidget {
+  const _GuiaEnfoque({required this.tamano});
+
+  final Size tamano;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: SizedBox.fromSize(
+        size: tamano,
+        child: Stack(
+          children: [
+            Center(
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white, width: 3),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+            ),
+            const Positioned(
+              left: 24,
+              right: 24,
+              bottom: 40,
+              child: Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('El QR pasa los mismos controles que el NFC: sesión iniciada y red de la universidad.'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pantalla que sustituye a la cámara cuando no se ha podido abrir.
+class ErrorCamaraQr extends StatelessWidget {
+  const ErrorCamaraQr({super.key, required this.error, required this.reintentar});
 
   final MobileScannerException error;
   final Future<void> Function() reintentar;
@@ -94,8 +148,8 @@ class _ErrorCamara extends StatelessWidget {
     final (String titulo, String texto) = switch (error.errorCode) {
       MobileScannerErrorCode.permissionDenied => (
           'Sin permiso de cámara',
-          'Activa la cámara para PuestoUCO en Ajustes → Aplicaciones → PuestoUCO → Permisos → Cámara '
-              'y vuelve a intentarlo.',
+          'Pulsa «Reintentar» y permite el uso de la cámara. Si no aparece la pregunta, actívala en '
+              'Ajustes → Aplicaciones → PuestoUCO → Permisos → Cámara y vuelve a esta pantalla.',
         ),
       MobileScannerErrorCode.unsupported => (
           'No hay cámara disponible',
