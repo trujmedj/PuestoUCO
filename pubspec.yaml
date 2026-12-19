@@ -1,7 +1,7 @@
 name: puesto_uco
 description: "PuestoUCO - Reserva de espacios y recursos del campus con etiquetas NFC (Universidad de Córdoba)."
 publish_to: 'none'
-version: 0.2.3+5
+version: 0.2.4+6
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
