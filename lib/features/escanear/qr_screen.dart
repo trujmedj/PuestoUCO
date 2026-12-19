@@ -43,7 +43,19 @@ class _QrScreenState extends State<QrScreen> {
       appBar: const BarraPuesto(titulo: 'Escanear código QR', subtitulo: 'Enfoca el QR junto a la etiqueta'),
       body: Stack(
         children: [
-          MobileScanner(controller: _controlador, onDetect: _detectado),
+          MobileScanner(
+            controller: _controlador,
+            onDetect: _detectado,
+            // En las versiones de release el paquete enseña siempre «An unexpected
+            // error occurred»; aquí se muestra la causa real y cómo resolverla.
+            errorBuilder: (context, error, _) => _ErrorCamara(
+              error: error,
+              reintentar: () async {
+                await _controlador.stop();
+                await _controlador.start();
+              },
+            ),
+          ),
           Center(
             child: Container(
               width: 240,
@@ -66,6 +78,72 @@ class _QrScreenState extends State<QrScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ErrorCamara extends StatelessWidget {
+  const _ErrorCamara({required this.error, required this.reintentar});
+
+  final MobileScannerException error;
+  final Future<void> Function() reintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    final (String titulo, String texto) = switch (error.errorCode) {
+      MobileScannerErrorCode.permissionDenied => (
+          'Sin permiso de cámara',
+          'Activa la cámara para PuestoUCO en Ajustes → Aplicaciones → PuestoUCO → Permisos → Cámara '
+              'y vuelve a intentarlo.',
+        ),
+      MobileScannerErrorCode.unsupported => (
+          'No hay cámara disponible',
+          'Este dispositivo no tiene una cámara que se pueda usar. Usa la etiqueta NFC.',
+        ),
+      MobileScannerErrorCode.controllerAlreadyInitialized => (
+          'La cámara ya estaba abierta',
+          'Pulsa «Reintentar». Si sigue igual, sal de esta pantalla y vuelve a entrar.',
+        ),
+      _ => (
+          'No se ha podido abrir la cámara',
+          'Puede que otra app la esté usando. Ciérrala y pulsa «Reintentar».',
+        ),
+    };
+    final detalle = [error.errorDetails?.code, error.errorDetails?.message]
+        .whereType<String>()
+        .where((t) => t.isNotEmpty)
+        .join(' · ');
+
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.no_photography_outlined, color: Colors.white, size: 48),
+              const SizedBox(height: 12),
+              Text(titulo,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Text(texto, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
+              if (detalle.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(detalle,
+                    textAlign: TextAlign.center, style: const TextStyle(color: Colors.white38, fontSize: 12)),
+              ],
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: reintentar,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
